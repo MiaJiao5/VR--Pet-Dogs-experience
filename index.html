@@ -126,7 +126,7 @@
   <div class="xr-video-pool" aria-hidden="true">
     <video
       id="videoHead"
-      src="assets/dog_head_sbs.mp4?v=7"
+      src="assets/dog_head_sbs.mp4?v=10"
       preload="none"
       playsinline
       webkit-playsinline
@@ -134,7 +134,7 @@
     ></video>
     <video
       id="videoPaw"
-      src="assets/dog_paw_sbs.mp4?v=7"
+      src="assets/dog_paw_sbs.mp4?v=10"
       preload="none"
       playsinline
       webkit-playsinline
@@ -1376,7 +1376,10 @@
         if (!v || this.videoReady[key] || this.videoLoading[key]) return;
         this.videoLoading[key] = true;
         const url = v.getAttribute("src");
-        const CACHE_NAME = "vr-dog-media-v7";
+        const CACHE_NAME = "vr-dog-media-v10";
+        if ("caches" in window) {
+          caches.delete("vr-dog-media-v7").catch(() => {});
+        }
         try {
           let blob = null;
           let fromCache = false;
