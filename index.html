@@ -135,24 +135,25 @@
       ></a-sphere>
 
       <!--
-        Large, Ergonomic VR Choice Panel:
-        - Flanks the dog cleanly on the open left & right rug areas (zero overlap with legs/paws!)
-        - Big, unmistakable hit targets (0.78m × 0.29m each) with strong hover glow & pop
-        - Lazily tracks viewer's gaze horizontally if they turn far around the 360° room
+        Ergonomic Bare-Hand VR Choice Panel:
+        - Automatically tracks the viewer's real head height & position in Meta Quest 3 (seated or standing!)
+        - Positioned at exact arm's-reach (0.68m in front, 0.24m below real eye height):
+            • Reach out and tap directly with your glowing index fingertip (Poke)
+            • Or aim the golden hand guide ray from relaxed chest height and pinch thumb + index finger!
       -->
       <a-entity id="choiceAnchor" position="0 1.48 0">
-        <a-entity id="choicePanel" position="0 -1.20 -1.55" rotation="-34 0 0">
+        <a-entity id="choicePanel" position="0 -0.26 -0.68" rotation="-18 0 0">
           <a-entity
             id="btnHead"
             class="clickable"
-            position="-0.82 0 0"
+            position="-0.28 0 0"
             vr-choice-button="choice: head; titleZh: 摸摸头; titleEn: Pet Head; accent: #f59e0b"
           ></a-entity>
 
           <a-entity
             id="btnPaw"
             class="clickable"
-            position="0.82 0 0"
+            position="0.28 0 0"
             vr-choice-button="choice: paw; titleZh: 摸摸爪子; titleEn: Touch Paw; accent: #38bdf8"
           ></a-entity>
         </a-entity>
@@ -235,19 +236,18 @@
         ></a-entity>
       </a-camera>
 
-      <!-- Meta Quest 3 Controllers (laser + trigger) & Bare Hand Tracking (pinch) -->
+      <!-- Pure Bare-Hand Tracking Controls (No Controllers Needed! Renders both hands + fires pinchstarted) -->
       <a-entity
-        id="leftHand"
-        laser-controls="hand: left"
-        hand-tracking-controls="hand: left"
-        raycaster="objects: .clickable; far: 6; lineColor: #ffe3b8; lineOpacity: 0.85"
+        id="handMeshLeft"
+        hand-tracking-controls="hand: left; modelStyle: mesh; modelColor: #f0d5be"
       ></a-entity>
       <a-entity
-        id="rightHand"
-        laser-controls="hand: right"
-        hand-tracking-controls="hand: right"
-        raycaster="objects: .clickable; far: 6; lineColor: #ffe3b8; lineOpacity: 0.85"
+        id="handMeshRight"
+        hand-tracking-controls="hand: right; modelStyle: mesh; modelColor: #f0d5be"
       ></a-entity>
+
+      <!-- Pure Bare-Hand Gesture Interaction System: Guide Ray + Pinch Click + Glowing Fingertip Poke -->
+      <a-entity id="xrPointerSystem" xr-universal-pointer></a-entity>
     </a-entity>
   </a-scene>
 
@@ -273,8 +273,12 @@
           tex.colorSpace = THREE.NoColorSpace;
           tex.wrapS = THREE.RepeatWrapping;
           tex.wrapT = THREE.ClampToEdgeWrapping;
-          tex.minFilter = THREE.LinearFilter;
+          tex.generateMipmaps = true;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
           tex.magFilter = THREE.LinearFilter;
+          if (this.el.sceneEl && this.el.sceneEl.renderer) {
+            tex.anisotropy = this.el.sceneEl.renderer.capabilities.getMaxAnisotropy();
+          }
           if (imgEl.complete) {
             tex.needsUpdate = true;
           } else {
@@ -520,16 +524,44 @@
         const el = this.el;
         const { choice, titleZh, titleEn, accent } = this.data;
 
-        // Generous 0.78m x 0.29m clickable card — super easy to aim and click in VR & PC
+        // Ergonomic card sized for 0.68m arm's-reach bare-hand poke AND distant pinch guide ray
         const plane = document.createElement("a-plane");
-        plane.setAttribute("width", "0.78");
-        plane.setAttribute("height", "0.29");
+        plane.setAttribute("width", "0.38");
+        plane.setAttribute("height", "0.15");
         plane.classList.add("clickable");
+
+        // Slightly larger invisible forgiving hit collider (0.44m x 0.20m) so hand gestures never miss!
+        const hitPlane = document.createElement("a-plane");
+        hitPlane.setAttribute("width", "0.44");
+        hitPlane.setAttribute("height", "0.20");
+        hitPlane.setAttribute("position", "0 0 0.005");
+        hitPlane.setAttribute("material", "visible: false; side: double");
+        hitPlane.classList.add("clickable");
 
         const normalTex = new THREE.CanvasTexture(createLargeButtonTexture(titleZh, titleEn, accent, false));
         const hoverTex = new THREE.CanvasTexture(createLargeButtonTexture(titleZh, titleEn, accent, true));
         normalTex.colorSpace = THREE.SRGBColorSpace;
         hoverTex.colorSpace = THREE.SRGBColorSpace;
+        normalTex.anisotropy = 8;
+        hoverTex.anisotropy = 8;
+
+        this.isHovered = false;
+        this.setHoverState = (hovered) => {
+          if (this.isHovered === hovered) return;
+          this.isHovered = hovered;
+          if (hovered) {
+            document.body.classList.add("hovering-btn");
+            el.setAttribute("scale", "1.09 1.09 1.09");
+          } else {
+            document.body.classList.remove("hovering-btn");
+            el.setAttribute("scale", "1 1 1");
+          }
+          const mesh = plane.getObject3D("mesh");
+          if (mesh) {
+            mesh.material.map = hovered ? hoverTex : normalTex;
+            mesh.material.needsUpdate = true;
+          }
+        };
 
         plane.addEventListener("loaded", () => {
           const mesh = plane.getObject3D("mesh");
@@ -539,34 +571,334 @@
               transparent: true,
               side: THREE.DoubleSide
             });
+            mesh.userData.choice = choice;
+            mesh.userData.buttonEl = el;
           }
         });
 
-        plane.addEventListener("mouseenter", () => {
-          document.body.classList.add("hovering-btn");
-          el.setAttribute("scale", "1.08 1.08 1.08");
-          const mesh = plane.getObject3D("mesh");
-          if (mesh) {
-            mesh.material.map = hoverTex;
-            mesh.material.needsUpdate = true;
+        hitPlane.addEventListener("loaded", () => {
+          const hitMesh = hitPlane.getObject3D("mesh");
+          if (hitMesh) {
+            hitMesh.userData.choice = choice;
+            hitMesh.userData.buttonEl = el;
+            hitMesh.userData.isHitTarget = true;
           }
         });
 
-        plane.addEventListener("mouseleave", () => {
-          document.body.classList.remove("hovering-btn");
-          el.setAttribute("scale", "1 1 1");
-          const mesh = plane.getObject3D("mesh");
-          if (mesh) {
-            mesh.material.map = normalTex;
-            mesh.material.needsUpdate = true;
-          }
-        });
-
-        plane.addEventListener("click", () => {
+        hitPlane.addEventListener("mouseenter", () => this.setHoverState(true));
+        hitPlane.addEventListener("mouseleave", () => this.setHoverState(false));
+        hitPlane.addEventListener("click", () => {
           window.dispatchEvent(new CustomEvent("dog-choice", { detail: { choice } }));
         });
 
         el.appendChild(plane);
+        el.appendChild(hitPlane);
+      }
+    });
+
+    /**
+     * Pure Bare-Hand Gesture Control System for Meta Quest 3 (Zero Controllers Needed!):
+     * Uses WebXR XRSession.inputSources directly each frame so bare hands NEVER fail to connect:
+     *   1. Native Quest 3 Bare-Hand Guide Ray (inputSource.targetRaySpace) + glowing aim dot + pinch (selectstart/select)
+     *   2. Direct Thumb-Index Pinch Distance Detection on XRHand joints (works even if browser suppresses selectstart!)
+     *   3. Direct Index-Fingertip Touch/Poke (glowing bead on fingertip + reach out to tap button at 0.68m!)
+     *   4. A-Frame hand-tracking-controls `pinchstarted` event fallback
+     */
+    AFRAME.registerComponent("xr-universal-pointer", {
+      init: function () {
+        this.raycaster = new THREE.Raycaster();
+        this.rayOrigin = new THREE.Vector3();
+        this.rayDir = new THREE.Vector3();
+        this.rayQuat = new THREE.Quaternion();
+        this.tipPos = new THREE.Vector3();
+        this.thumbPos = new THREE.Vector3();
+        this.btnCenter = new THREE.Vector3();
+        this.rayVisuals = [];
+        this.tipDots = [];
+        this.hoveredBySource = new Map();
+        this.wasPinching = new Map();
+        this.actionCooldownUntil = 0;
+        this.boundSession = null;
+
+        const playSoftClickChime = () => {
+          try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            if (!this.audioCtx) this.audioCtx = new AudioCtx();
+            if (this.audioCtx.state === "suspended") this.audioCtx.resume();
+            const osc = this.audioCtx.createOscillator();
+            const gain = this.audioCtx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(660, this.audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(990, this.audioCtx.currentTime + 0.08);
+            gain.gain.setValueAtTime(0.12, this.audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, this.audioCtx.currentTime + 0.12);
+            osc.connect(gain);
+            gain.connect(this.audioCtx.destination);
+            osc.start();
+            osc.stop(this.audioCtx.currentTime + 0.12);
+          } catch (_) {}
+        };
+
+        const triggerChoiceSafe = (choice) => {
+          const now = performance.now();
+          if (!choice || now < this.actionCooldownUntil) return;
+          this.actionCooldownUntil = now + 1200;
+          playSoftClickChime();
+          window.dispatchEvent(new CustomEvent("dog-choice", { detail: { choice } }));
+        };
+        this.triggerChoiceSafe = triggerChoiceSafe;
+
+        // Fallback #4: A-Frame hand-tracking-controls `pinchstarted` on left/right bare hands
+        ["handMeshLeft", "handMeshRight"].forEach((id) => {
+          const handEl = document.getElementById(id);
+          if (!handEl) return;
+          handEl.addEventListener("pinchstarted", (evt) => {
+            for (const btnEl of this.hoveredBySource.values()) {
+              if (btnEl) {
+                const choice = btnEl.components["vr-choice-button"]?.data?.choice;
+                if (choice) {
+                  triggerChoiceSafe(choice);
+                  return;
+                }
+              }
+            }
+            const pinchPos = evt.detail && evt.detail.position;
+            if (pinchPos) {
+              const buttonEls = [
+                document.getElementById("btnHead"),
+                document.getElementById("btnPaw")
+              ].filter(Boolean);
+              for (const bEl of buttonEls) {
+                bEl.object3D.getWorldPosition(this.btnCenter);
+                if (this.btnCenter.distanceTo(pinchPos) < 0.30) {
+                  triggerChoiceSafe(bEl.components["vr-choice-button"]?.data?.choice);
+                  break;
+                }
+              }
+            }
+          });
+        });
+
+        const setupVisuals = () => {
+          const sceneEl = this.el.sceneEl;
+          const renderer = sceneEl && sceneEl.renderer;
+          if (!renderer || !renderer.xr) return;
+
+          // Boost Quest 3 WebXR rendering sharpness
+          try {
+            renderer.xr.setFramebufferScaleFactor(1.35);
+          } catch (_) {}
+
+          // Create 2 reusable world-space bare-hand guide rays + hit dots + fingertip glow beads
+          for (let i = 0; i < 2; i++) {
+            const lineGeo = new THREE.BufferGeometry().setFromPoints([
+              new THREE.Vector3(0, 0, 0),
+              new THREE.Vector3(0, 0, -2.5)
+            ]);
+            const lineMat = new THREE.LineBasicMaterial({
+              color: 0xffe4ad,
+              transparent: true,
+              opacity: 0.92
+            });
+            const rayLine = new THREE.Line(lineGeo, lineMat);
+            rayLine.frustumCulled = false;
+            rayLine.visible = false;
+            sceneEl.object3D.add(rayLine);
+
+            const hitDot = new THREE.Mesh(
+              new THREE.SphereGeometry(0.016, 14, 14),
+              new THREE.MeshBasicMaterial({ color: 0xffc857 })
+            );
+            hitDot.visible = false;
+            sceneEl.object3D.add(hitDot);
+
+            const tipDot = new THREE.Mesh(
+              new THREE.SphereGeometry(0.011, 12, 12),
+              new THREE.MeshBasicMaterial({ color: 0xffdf99, transparent: true, opacity: 0.9 })
+            );
+            tipDot.visible = false;
+            sceneEl.object3D.add(tipDot);
+
+            this.rayVisuals.push({ rayLine, hitDot, tipDot });
+          }
+
+          // Bind directly to XRSession selectstart/select (fires on Quest 3 bare-hand pinch!)
+          const bindSessionEvents = () => {
+            const session = renderer.xr.getSession();
+            if (!session || session === this.boundSession) return;
+            this.boundSession = session;
+
+            const onXrSelect = (evt) => {
+              const btnEl = this.hoveredBySource.get(evt.inputSource);
+              if (btnEl) {
+                triggerChoiceSafe(btnEl.components["vr-choice-button"]?.data?.choice);
+                return;
+              }
+              // Fallback: if any hand is currently hovering a button, trigger it
+              for (const anyBtn of this.hoveredBySource.values()) {
+                if (anyBtn) {
+                  triggerChoiceSafe(anyBtn.components["vr-choice-button"]?.data?.choice);
+                  return;
+                }
+              }
+            };
+            session.addEventListener("selectstart", onXrSelect);
+            session.addEventListener("select", onXrSelect);
+          };
+
+          renderer.xr.addEventListener("sessionstart", bindSessionEvents);
+          if (renderer.xr.isPresenting) bindSessionEvents();
+        };
+
+        const sceneEl = this.el.sceneEl;
+        if (sceneEl && sceneEl.renderer) setupVisuals();
+        else if (sceneEl) sceneEl.addEventListener("renderstart", setupVisuals, { once: true });
+      },
+
+      tick: function () {
+        const sceneEl = this.el.sceneEl;
+        const renderer = sceneEl && sceneEl.renderer;
+        if (!renderer || !renderer.xr || !renderer.xr.isPresenting) {
+          this.rayVisuals.forEach(({ rayLine, hitDot, tipDot }) => {
+            rayLine.visible = false;
+            hitDot.visible = false;
+            tipDot.visible = false;
+          });
+          return;
+        }
+
+        const frame = sceneEl.frame || (renderer.xr.getFrame && renderer.xr.getFrame());
+        const session = renderer.xr.getSession();
+        const refSpace = renderer.xr.getReferenceSpace();
+        if (!frame || !session || !refSpace) return;
+
+        const choicePanel = document.getElementById("choicePanel");
+        const idleStage = document.getElementById("idleRoomStage");
+        const isChoiceVisible =
+          choicePanel &&
+          idleStage &&
+          choicePanel.getAttribute("visible") !== false &&
+          idleStage.getAttribute("visible") !== false;
+
+        const buttonEls = [
+          document.getElementById("btnHead"),
+          document.getElementById("btnPaw")
+        ].filter(Boolean);
+
+        const hitMeshes = [];
+        if (isChoiceVisible) {
+          buttonEls.forEach((bEl) => {
+            bEl.querySelectorAll("a-plane").forEach((pl) => {
+              const m = pl.getObject3D("mesh");
+              if (m && m.userData.isHitTarget) hitMeshes.push(m);
+            });
+          });
+        }
+
+        const hoveredSet = new Set();
+        const activeSources = Array.from(session.inputSources || []);
+
+        // Hide unused ray visuals first
+        this.rayVisuals.forEach(({ rayLine, hitDot, tipDot }) => {
+          rayLine.visible = false;
+          hitDot.visible = false;
+          tipDot.visible = false;
+        });
+
+        let visualIdx = 0;
+        for (const inputSource of activeSources) {
+          if (visualIdx >= this.rayVisuals.length) break;
+          const vis = this.rayVisuals[visualIdx++];
+
+          // 1. Bare-Hand Guide Ray via native WebXR targetRaySpace
+          if (isChoiceVisible && inputSource.targetRaySpace) {
+            const rayPose = frame.getPose(inputSource.targetRaySpace, refSpace);
+            if (rayPose) {
+              const p = rayPose.transform.position;
+              const q = rayPose.transform.orientation;
+              this.rayOrigin.set(p.x, p.y, p.z);
+              this.rayQuat.set(q.x, q.y, q.z, q.w);
+              this.rayDir.set(0, 0, -1).applyQuaternion(this.rayQuat).normalize();
+
+              this.raycaster.set(this.rayOrigin, this.rayDir);
+              const hits = this.raycaster.intersectObjects(hitMeshes, false);
+
+              const endDist = hits.length > 0 ? hits[0].distance : 2.2;
+              const endPt = this.rayOrigin.clone().addScaledVector(this.rayDir, endDist);
+              const posAttr = vis.rayLine.geometry.attributes.position;
+              posAttr.setXYZ(0, this.rayOrigin.x, this.rayOrigin.y, this.rayOrigin.z);
+              posAttr.setXYZ(1, endPt.x, endPt.y, endPt.z);
+              posAttr.needsUpdate = true;
+              vis.rayLine.visible = true;
+
+              if (hits.length > 0) {
+                const btnEl = hits[0].object.userData.buttonEl;
+                this.hoveredBySource.set(inputSource, btnEl);
+                hoveredSet.add(btnEl);
+                vis.hitDot.position.copy(hits[0].point);
+                vis.hitDot.visible = true;
+              } else {
+                this.hoveredBySource.set(inputSource, null);
+              }
+            }
+          } else {
+            this.hoveredBySource.set(inputSource, null);
+          }
+
+          // 2. Direct XRHand Joint Tracking:
+          //    (a) Glowing index fingertip bead + direct physical finger-poke (< 0.16m)
+          //    (b) Direct thumb-tip to index-tip pinch detection (< 0.024m) while ray is hovering!
+          if (isChoiceVisible && inputSource.hand && typeof frame.getJointPose === "function") {
+            const idxJoint = inputSource.hand.get("index-finger-tip");
+            const thumbJoint = inputSource.hand.get("thumb-tip");
+            const idxPose = idxJoint ? frame.getJointPose(idxJoint, refSpace) : null;
+            const thumbPose = thumbJoint ? frame.getJointPose(thumbJoint, refSpace) : null;
+
+            if (idxPose) {
+              const ip = idxPose.transform.position;
+              this.tipPos.set(ip.x, ip.y, ip.z);
+              vis.tipDot.position.copy(this.tipPos);
+              vis.tipDot.visible = true;
+
+              // Direct index-finger poke touch!
+              for (const bEl of buttonEls) {
+                bEl.object3D.getWorldPosition(this.btnCenter);
+                const d = this.tipPos.distanceTo(this.btnCenter);
+                if (d < 0.22) hoveredSet.add(bEl);
+                if (d < 0.16) {
+                  this.triggerChoiceSafe(bEl.components["vr-choice-button"]?.data?.choice);
+                  break;
+                }
+              }
+
+              // Direct thumb-index pinch check (backup in case Quest OS holds back selectstart)
+              if (thumbPose) {
+                const tp = thumbPose.transform.position;
+                this.thumbPos.set(tp.x, tp.y, tp.z);
+                const pinchDist = this.tipPos.distanceTo(this.thumbPos);
+                const isPinchingNow = pinchDist < 0.025;
+                const wasPinchingBefore = !!this.wasPinching.get(inputSource);
+                this.wasPinching.set(inputSource, isPinchingNow);
+
+                if (isPinchingNow && !wasPinchingBefore) {
+                  const targetBtn = this.hoveredBySource.get(inputSource);
+                  if (targetBtn) {
+                    this.triggerChoiceSafe(targetBtn.components["vr-choice-button"]?.data?.choice);
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Update visual hover states on both buttons
+        buttonEls.forEach((bEl) => {
+          const comp = bEl.components["vr-choice-button"];
+          if (comp && comp.setHoverState) {
+            comp.setHoverState(hoveredSet.has(bEl));
+          }
+        });
       }
     });
 
@@ -597,7 +929,30 @@
         paw: document.getElementById("pawVideoScreen")
       };
 
+      // Prime & unlock both videos inside the trusted "Enter VR" click gesture so bare-hand
+      // finger-poke and pinch triggers NEVER get blocked by Meta Quest Browser autoplay policy!
+      function unlockVideosForQuest() {
+        Object.values(videos).forEach((v) => {
+          try {
+            v.muted = true;
+            const p = v.play();
+            if (p && typeof p.then === "function") {
+              p.then(() => {
+                v.pause();
+                v.currentTime = 0;
+                v.muted = false;
+              }).catch(() => {
+                v.muted = false;
+              });
+            }
+          } catch (_) {
+            v.muted = false;
+          }
+        });
+      }
+
       enterVrBtn.addEventListener("click", () => {
+        unlockVideosForQuest();
         if (sceneEl && sceneEl.enterVR) sceneEl.enterVR();
       });
       sceneEl.addEventListener("enter-vr", () => enterVrBtn.classList.add("hidden-in-vr"));
@@ -620,14 +975,28 @@
         }
       });
 
-      // Gentle gaze-aware horizontal follow for choicePanel:
-      // Stays calmly centered in front of the dog when looking forward; if the viewer turns
-      // > 45° around the 360° room, smoothly brings the buttons within easy reach!
+      // Keep choiceAnchor synced to the viewer's REAL eye height & position in VR (seated or standing!)
+      // AND gently follow horizontal gaze if they turn > 35° around the 360° room!
       const tmpEuler = new THREE.Euler(0, 0, 0, "YXZ");
       const tmpQuat = new THREE.Quaternion();
+      const tmpCamPos = new THREE.Vector3();
+      const room360Sphere = document.getElementById("room360Sphere");
       let currentPanelYaw = 0;
 
       function updateChoicePanelFollow() {
+        if (sceneEl && sceneEl.renderer && sceneEl.renderer.xr && sceneEl.renderer.xr.isPresenting) {
+          // Keep the 360° sphere AND choiceAnchor centered on the viewer's real head height/position!
+          mainCamera.object3D.getWorldPosition(tmpCamPos);
+          if (room360Sphere) {
+            room360Sphere.object3D.position.copy(tmpCamPos);
+          }
+          if (currentState === "idle") {
+            choiceAnchor.object3D.position.lerp(tmpCamPos, 0.15);
+          }
+          if (currentState === "playing") {
+            videoTheaterStage.object3D.position.copy(tmpCamPos);
+          }
+        }
         if (currentState === "idle") {
           mainCamera.object3D.getWorldQuaternion(tmpQuat);
           tmpEuler.setFromQuaternion(tmpQuat, "YXZ");
