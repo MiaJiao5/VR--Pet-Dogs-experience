@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Golden Retriever 360° VR Experience (Meta Quest 3)</title>
-  <script src="assets/aframe.min.js?v=4"></script>
+  <script src="assets/aframe.min.js?v=5"></script>
   <style>
     html, body {
       margin: 0;
@@ -126,7 +126,7 @@
   <div class="xr-video-pool" aria-hidden="true">
     <video
       id="videoHead"
-      src="assets/dog_head_sbs.mp4?v=4"
+      src="assets/dog_head_sbs.mp4?v=5"
       preload="none"
       playsinline
       webkit-playsinline
@@ -134,7 +134,7 @@
     ></video>
     <video
       id="videoPaw"
-      src="assets/dog_paw_sbs.mp4?v=4"
+      src="assets/dog_paw_sbs.mp4?v=5"
       preload="none"
       playsinline
       webkit-playsinline
@@ -169,7 +169,7 @@
         radius="14"
         segments-width="64"
         segments-height="40"
-        pure-360-sphere="url: assets/room_360_closed.jpg?v=4; zoomOut: 1.25; pitchShiftDeg: 3.0"
+        pure-360-sphere="url: assets/room_360_closed.jpg?v=5; zoomOut: 1.25; pitchShiftDeg: 3.0"
       ></a-sphere>
 
       <!--
@@ -230,6 +230,16 @@
         spatial-video-screen="src: #videoPaw; featherX: 0.04; featherY: 0.04; sbs: true"
         visible="false"
       ></a-plane>
+
+      <!-- In-VR status pill shown over the theater while the video buffers / retries -->
+      <a-plane
+        id="theaterStatusBanner"
+        position="0 0 -1.6"
+        width="1.05"
+        height="0.175"
+        visible="false"
+        vr-status-banner
+      ></a-plane>
     </a-entity>
 
     <!-- ===================================================================== -->
@@ -252,6 +262,16 @@
           material="color: #0d0b09; shader: flat; side: back; transparent: true; opacity: 0; depthTest: false; depthWrite: false"
           visible="false"
         ></a-sphere>
+
+        <!-- On-headset debug log (only with ?debug=1) -->
+        <a-plane
+          id="vrDebugPanel"
+          position="0 -0.22 -0.75"
+          width="0.62"
+          height="0.31"
+          visible="false"
+          vr-debug-panel
+        ></a-plane>
 
         <!-- Desktop mouse raycaster -->
         <a-entity
@@ -300,7 +320,7 @@
      */
     AFRAME.registerComponent("pure-360-sphere", {
       schema: {
-        url: { type: "string", default: "assets/room_360_closed.jpg?v=4" },
+        url: { type: "string", default: "assets/room_360_closed.jpg?v=5" },
         zoomOut: { type: "number", default: 1.25 },
         pitchShiftDeg: { type: "number", default: 3.0 }
       },
@@ -456,6 +476,40 @@
 
         this.tex.needsUpdate = true;
         this.el.setAttribute("visible", "true");
+      }
+    });
+
+    /**
+     * On-headset debug log panel (?debug=1): shows the last few playback events inside VR.
+     */
+    AFRAME.registerComponent("vr-debug-panel", {
+      init: function () {
+        this.canvas = document.createElement("canvas");
+        this.canvas.width = 1024;
+        this.canvas.height = 512;
+        this.ctx = this.canvas.getContext("2d");
+        this.tex = new THREE.CanvasTexture(this.canvas);
+        this.tex.colorSpace = THREE.SRGBColorSpace;
+        const setup = () => {
+          const mesh = this.el.getObject3D("mesh");
+          if (!mesh) return;
+          mesh.material = new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthTest: false });
+          mesh.renderOrder = 999;
+        };
+        if (this.el.hasLoaded) setup();
+        else this.el.addEventListener("loaded", setup, { once: true });
+        this.setLines(["debug on"]);
+      },
+      setLines: function (lines) {
+        const ctx = this.ctx;
+        ctx.clearRect(0, 0, 1024, 512);
+        ctx.fillStyle = "rgba(0, 0, 0, 0.78)";
+        ctx.fillRect(0, 0, 1024, 512);
+        ctx.fillStyle = "#9fffb0";
+        ctx.font = "26px monospace";
+        ctx.textBaseline = "top";
+        lines.forEach((ln, i) => ctx.fillText(String(ln).slice(0, 68), 16, 14 + i * 54));
+        this.tex.needsUpdate = true;
       }
     });
 
@@ -1102,6 +1156,14 @@
         this.choiceAnchor = document.getElementById("choiceAnchor");
         this.choicePanel = document.getElementById("choicePanel");
         this.vrStatusBanner = document.getElementById("vrStatusBanner");
+        this.theaterStatusBanner = document.getElementById("theaterStatusBanner");
+        this.debugPanel = document.getElementById("vrDebugPanel");
+        this.bootAt = performance.now();
+        this.debugLines = [];
+        this.debugEnabled = params.get("debug") === "1";
+        this.currentStatusMsg = "";
+        this.lastPlayError = null;
+        if (this.debugEnabled && this.debugPanel) this.debugPanel.setAttribute("visible", "true");
         this.vrFadeSphere = document.getElementById("vrFadeSphere");
         this.mainCamera = document.getElementById("mainCamera");
         this.gazeCursor = document.getElementById("gazeCursor");
@@ -1169,7 +1231,20 @@
           v.addEventListener("ended", () => {
             if (this.activeChoice === key) this.returnToIdleRoom();
           });
+          v.addEventListener("playing", () => this.debugLog(`EVT ${key} playing`));
+          v.addEventListener("waiting", () => this.debugLog(`EVT ${key} waiting rs=${v.readyState}`));
+          v.addEventListener("stalled", () => this.debugLog(`EVT ${key} stalled`));
+          v.addEventListener("pause", () => {
+            if (this.activeChoice === key && this.currentState === "playing" && !v.ended) {
+              this.debugLog(`EVT ${key} paused unexpectedly`);
+            }
+          });
+          v.addEventListener("error", () => {
+            this.debugLog(`EVT ${key} ERROR code=${v.error ? v.error.code : "?"}`);
+          });
         });
+        document.addEventListener("visibilitychange", () => this.debugLog(`VIS ${document.visibilityState}`));
+        this.sceneEl.addEventListener("enter-vr", () => this.debugLog("ENTER VR"));
 
         // Reveal the two choice cards ONLY AFTER the 4K 360° room finishes loading
         if (window.__vrRoomReady) {
@@ -1233,99 +1308,103 @@
 
       setVrStatus: function (msg, autoHideMs = 0) {
         clearTimeout(this.vrStatusTimer);
-        const comp = this.vrStatusBanner && this.vrStatusBanner.components && this.vrStatusBanner.components["vr-status-banner"];
-        if (comp && comp.setMessage) {
-          comp.setMessage(msg);
-        }
+        [this.vrStatusBanner, this.theaterStatusBanner].forEach((b) => {
+          const comp = b && b.components && b.components["vr-status-banner"];
+          if (comp && comp.setMessage) comp.setMessage(msg);
+        });
+        this.currentStatusMsg = msg || "";
+        if (msg) this.debugLog("STATUS " + msg);
         if (msg && autoHideMs > 0) {
           this.vrStatusTimer = setTimeout(() => this.setVrStatus(""), autoHideMs);
         }
       },
 
+      debugLog: function (line) {
+        const t = ((performance.now() - this.bootAt) / 1000).toFixed(1);
+        const entry = `[${t}s] ${line}`;
+        this.debugLines.push(entry);
+        if (this.debugLines.length > 9) this.debugLines.shift();
+        console.log("[VR-DEBUG]", entry);
+        if (this.debugEnabled && this.debugPanel) {
+          const comp = this.debugPanel.components && this.debugPanel.components["vr-debug-panel"];
+          if (comp && comp.setLines) comp.setLines(this.debugLines);
+        }
+      },
+
+      /**
+       * Called synchronously inside a real user gesture (Enter VR click / first tap):
+       * plays each video WITH sound for a split second and pauses it, which marks the
+       * media elements as user-activated in Quest Browser / Chromium, so later play()
+       * calls from bare-hand poke/pinch (which are NOT user gestures) are allowed.
+       */
       unlockVideosForQuest: function () {
         if (this.videosUnlocked) return;
         this.videosUnlocked = true;
 
         Object.entries(this.videos).forEach(([key, v]) => {
+          if (this.activeChoice === key) return;
+          v.preload = "auto";
+          const settle = () => {
+            if (this.activeChoice === key) return;
+            try { v.pause(); } catch (_) {}
+            try { v.currentTime = 0; } catch (_) {}
+            v.muted = false;
+          };
           try {
-            v.preload = "auto";
-            if (this.currentState !== "idle" || this.activeChoice === key) return;
-            v.muted = true;
+            v.muted = false;
             const p = v.play();
             if (p && typeof p.then === "function") {
               p.then(() => {
-                // Only pause if the user hasn't already selected THIS video!
-                if (this.activeChoice !== key) {
-                  v.pause();
-                  try { v.currentTime = 0; } catch (_) {}
-                  v.muted = false;
-                }
-              }).catch(() => {
-                if (this.activeChoice !== key) {
-                  v.muted = false;
+                this.debugLog(`UNLOCK ${key} ok (sound)`);
+                settle();
+              }).catch((e1) => {
+                this.debugLog(`UNLOCK ${key} sound blocked: ${e1.name}`);
+                if (this.activeChoice === key) return;
+                v.muted = true;
+                const p2 = v.play();
+                if (p2 && typeof p2.then === "function") {
+                  p2.then(() => {
+                    this.debugLog(`UNLOCK ${key} ok (muted)`);
+                    settle();
+                  }).catch((e2) => {
+                    this.debugLog(`UNLOCK ${key} failed: ${e2.name}`);
+                    v.muted = false;
+                  });
                 }
               });
             }
-          } catch (_) {
-            v.muted = false;
+          } catch (e) {
+            this.debugLog(`UNLOCK ${key} threw: ${e && e.name}`);
           }
         });
       },
 
-      startVideoWithFallback: function (videoEl, timeoutMs = 15000) {
-        return new Promise((resolve, reject) => {
-          let settled = false;
-          const finish = (ok, err) => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            if (ok) resolve();
-            else reject(err || new Error("Video play failed"));
-          };
-
-          const timer = setTimeout(() => {
-            finish(false, new Error("Video load timeout"));
-          }, timeoutMs);
-
-          const attemptPlay = async () => {
-            if (videoEl.preload !== "auto") videoEl.preload = "auto";
-            if (videoEl.readyState >= 1) {
-              try { videoEl.currentTime = 0; } catch (_) {}
-            }
-
-            // 1. Try with audio first
-            videoEl.muted = false;
-            try {
-              await videoEl.play();
-              finish(true);
-              return;
-            } catch (e1) {
-              console.warn("Unmuted play blocked, retrying muted:", e1);
-            }
-
-            // 2. Fallback to muted playback (always allowed in Quest Browser / Chromium!)
-            videoEl.muted = true;
-            try {
-              await videoEl.play();
-              finish(true);
-              return;
-            } catch (e2) {
-              console.warn("Muted play failed, reloading once:", e2);
-            }
-
-            // 3. Final recovery: reload source and play muted
-            try {
-              videoEl.load();
+      /**
+       * Fire-and-forget play() (called synchronously inside the input event, never after an await).
+       * Falls back to muted playback if the browser blocks sound.
+       */
+      requestPlay: function (videoEl, tag) {
+        if (!videoEl) return;
+        if (videoEl.preload !== "auto") videoEl.preload = "auto";
+        let p;
+        try {
+          p = videoEl.play();
+        } catch (e) {
+          this.debugLog(`PLAY threw (${tag}) ${e && e.name}`);
+          return;
+        }
+        if (p && typeof p.then === "function") {
+          p.then(() => {
+            this.debugLog(`PLAY ok (${tag}) muted=${videoEl.muted}`);
+          }).catch((e) => {
+            this.lastPlayError = (e && e.name) || "Error";
+            this.debugLog(`PLAY fail (${tag}) ${this.lastPlayError}`);
+            if (!videoEl.muted && e && e.name === "NotAllowedError" && this.activeChoice) {
               videoEl.muted = true;
-              await videoEl.play();
-              finish(true);
-            } catch (e3) {
-              finish(false, e3);
+              this.requestPlay(videoEl, tag + "-muted");
             }
-          };
-
-          attemptPlay();
-        });
+          });
+        }
       },
 
       showToast: function (msg, ms = 2400) {
@@ -1337,6 +1416,11 @@
 
       animateFade: function (fromOpacity, toOpacity, durationMs) {
         return new Promise((resolve) => {
+          if (this.fadeAnim && this.fadeAnim.resolve) {
+            const prev = this.fadeAnim;
+            this.fadeAnim = null;
+            prev.resolve();
+          }
           this.vrFadeSphere.setAttribute("visible", "true");
           this.vrFadeSphere.setAttribute("material", "opacity", fromOpacity);
           this.fadeAnim = {
@@ -1366,14 +1450,15 @@
         this.mainCamera.object3D.rotation.set(pitchRad, 0, 0);
       },
 
-      returnToIdleRoom: async function () {
+      returnToIdleRoom: async function (reasonMsg) {
         if (this.currentState !== "playing") return;
         this.currentState = "transition";
+        this.debugLog(`RETURN idle ${reasonMsg ? "(" + reasonMsg + ")" : ""}`);
 
         await this.animateFade(0, 1, 320);
 
         Object.values(this.videos).forEach((v) => {
-          v.pause();
+          try { v.pause(); } catch (_) {}
           try { v.currentTime = 0; } catch (_) {}
         });
         this.activeChoice = null;
@@ -1391,15 +1476,28 @@
           this.mainCamera.setAttribute("look-controls", "enabled: true");
         }
 
+        if (reasonMsg) this.setVrStatus(reasonMsg, 4000);
+        else this.setVrStatus("");
+
         await this.animateFade(1, 0, 320);
         this.currentState = "idle";
         this.idleEnteredAt = performance.now();
       },
 
-      playChoice: async function (choice) {
-        if (!this.roomLoaded || this.currentState !== "idle") return;
+      /**
+       * NOT async: play() is called synchronously inside the input event (user activation),
+       * then the theater fades in IMMEDIATELY without waiting for play() to resolve.
+       * Buffering / retries / failure are handled in tick() via monitorPlayback().
+       */
+      playChoice: function (choice) {
+        if (this.currentState !== "idle") {
+          this.debugLog(`CHOICE ${choice} ignored (state=${this.currentState})`);
+          return;
+        }
         const videoEl = this.videos[choice];
         if (!videoEl) return;
+
+        this.debugLog(`CHOICE ${choice} rs=${videoEl.readyState} ns=${videoEl.networkState} vis=${document.visibilityState} xr=${this.isRealXr()}`);
 
         this.currentState = "transition";
         this.activeChoice = choice;
@@ -1408,7 +1506,6 @@
         const now = performance.now();
         const hesitationSec = Number(((now - this.idleEnteredAt) / 1000).toFixed(2));
         const headRot = this.getHeadRotation();
-
         this.logs.push({
           trial: this.logs.length + 1,
           participantId: this.participantId,
@@ -1422,22 +1519,23 @@
           localStorage.setItem(`vr_dog_logs_${this.participantId}`, JSON.stringify(this.logs));
         } catch (_) {}
 
-        // Show immediate in-VR feedback so user knows click registered inside Quest 3S
-        this.setVrStatus("正在打开视频… Opening video…");
+        // Pause the other video in case it is still in its unlock play/pause cycle
+        Object.entries(this.videos).forEach(([k, v]) => {
+          if (k !== choice) { try { v.pause(); } catch (_) {} }
+        });
 
-        try {
-          await this.startVideoWithFallback(videoEl, 15000);
-        } catch (err) {
-          console.error("Video playback failed:", err);
-          const errTag = (err && err.name) ? err.name : "Error";
-          this.showToast(`视频加载失败 (${errTag})，请再试一次`);
-          this.setVrStatus(`视频播放失败 (${errTag}) · 请再点一次`, 3500);
-          this.activeChoice = null;
-          this.currentState = "idle";
-          return;
+        if (videoEl.readyState >= 1) {
+          try { videoEl.currentTime = 0; } catch (_) {}
         }
+        videoEl.muted = false;
+        this.lastPlayError = null;
+        this.requestPlay(videoEl, "initial");
 
-        this.setVrStatus("");
+        this.setVrStatus("正在打开视频… Opening video…");
+        this.enterTheater(choice);
+      },
+
+      enterTheater: async function (choice) {
         await this.animateFade(0, 1, 320);
 
         this.idleRoomStage.setAttribute("visible", "false");
@@ -1459,15 +1557,59 @@
         this.screens.head.setAttribute("visible", choice === "head");
         this.screens.paw.setAttribute("visible", choice === "paw");
         this.videoTheaterStage.setAttribute("visible", "true");
-        if (videoEl.readyState >= 1) {
-          try { videoEl.currentTime = 0; } catch (_) {}
-        }
 
+        this.playStartedAt = performance.now();
+        this.lastRetryAt = performance.now();
         this.currentState = "playing";
         await this.animateFade(1, 0, 320);
       },
 
+      /**
+       * Runs every frame (inside WebXR loop). Keeps the chosen video playing, shows in-VR
+       * buffering status, retries play() if Quest Browser paused it, and gives up gracefully.
+       */
+      monitorPlayback: function () {
+        if (this.currentState !== "playing" || !this.activeChoice) return;
+        const v = this.videos[this.activeChoice];
+        if (!v || v.ended) return;
+
+        const now = performance.now();
+        const isRunning = !v.paused && v.readyState >= 3 && v.currentTime > 0.05;
+
+        if (isRunning) {
+          if (this.currentStatusMsg) this.setVrStatus("");
+          return;
+        }
+
+        // Retry play() once per second if the browser paused / blocked it
+        if (v.paused && now - this.lastRetryAt > 1000) {
+          this.lastRetryAt = now;
+          this.requestPlay(v, "retry");
+        }
+
+        const waitedSec = (now - this.playStartedAt) / 1000;
+        const statusMsg = this.lastPlayError
+          ? `视频被阻止 (${this.lastPlayError})，重试中…`
+          : `正在缓冲视频… ${Math.floor(waitedSec)}s (rs=${v.readyState})`;
+        if (statusMsg !== this.currentStatusMsg) {
+          // Avoid spamming debug log each frame: only update status text, not log
+          [this.vrStatusBanner, this.theaterStatusBanner].forEach((b) => {
+            const comp = b && b.components && b.components["vr-status-banner"];
+            if (comp && comp.setMessage) comp.setMessage(statusMsg);
+          });
+          this.currentStatusMsg = statusMsg;
+        }
+
+        if (waitedSec > 20) {
+          const reason = `视频无法播放 (${this.lastPlayError || "rs=" + v.readyState + ", err=" + (v.error ? v.error.code : "none")})`;
+          this.debugLog("GIVE UP " + reason);
+          this.returnToIdleRoom(reason);
+        }
+      },
+
       tick: function (time, timeDelta) {
+        this.monitorPlayback();
+
         // 1. WebXR-safe smooth fade animation (runs inside XR session frame loop!)
         if (this.fadeAnim) {
           this.fadeAnim.elapsed += Math.min(timeDelta || 16, 60);
