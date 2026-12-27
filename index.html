@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Golden Retriever 360° VR Experience (Meta Quest 3)</title>
+  <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0d0b09;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    body.hovering-btn canvas {
+      cursor: pointer !important;
+    }
+
+    #enterVrBtn {
+      position: fixed;
+      top: 18px;
+      left: 18px;
+      z-index: 999;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 20px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 224, 178, 0.6);
+      background: linear-gradient(135deg, #eba052, #d9822b);
+      color: #1b1208;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+      transition: transform 0.14s ease, filter 0.14s ease;
+    }
+
+    #enterVrBtn:hover {
+      filter: brightness(1.07);
+      transform: translateY(-1px);
+    }
+
+    #enterVrBtn.hidden-in-vr {
+      display: none;
+    }
+
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      padding: 10px 20px;
+      border-radius: 999px;
+      background: rgba(16, 14, 12, 0.88);
+      border: 1px solid rgba(255, 224, 178, 0.38);
+      color: #fff8ee;
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+
+    #toast.visible {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+  <button id="enterVrBtn" type="button" aria-label="进入 VR 模式 Enter VR">
+    进入 VR 模式 · Enter VR
+  </button>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <!--
+    CLEAN DUAL-STAGE VR ARCHITECTURE (Zero overlapping seams!):
+    1. IDLE STAGE: Pure, zero-overlap 360°×180° closed sunlit living room (<a-sphere>) +
+       large, effortless-to-click VR choice cards right in the viewer's comfortable gaze zone.
+    2. INTERACTIVE VIDEO STAGE: Smooth 0.35s fade into an independent immersive dark theater
+       playing the crisp 1:1 reaction video (supports both 2D and ?stereo=sbs 3D Left/Right!).
+  -->
+  <a-scene
+    id="vrScene"
+    background="color: #0d0b09"
+    renderer="antialias: true; colorManagement: true; physicallyCorrectLights: false"
+    vr-mode-ui="enabled: true"
+    webxr="optionalFeatures: local-floor, bounded-floor, hand-tracking"
+    loading-screen="dotsColor: #ffdca8; backgroundColor: #0d0b09"
+  >
+    <a-assets timeout="15000">
+      <!-- Pure Closed 360° Living Room (exact 2:1 equirectangular, zero splice seams!) -->
+      <img id="room360Pure" src="assets/room_360_closed.jpg" crossorigin="anonymous" />
+
+      <!-- Full SBS 3D Stereoscopic 10s Reaction Videos (auto Left/Right 3D in Quest 3, auto clean single-eye on PC!) -->
+      <video
+        id="videoHead"
+        src="assets/dog_head_sbs.mp4"
+        preload="auto"
+        playsinline
+        webkit-playsinline
+        crossorigin="anonymous"
+      ></video>
+      <video
+        id="videoPaw"
+        src="assets/dog_paw_sbs.mp4"
+        preload="auto"
+        playsinline
+        webkit-playsinline
+        crossorigin="anonymous"
+      ></video>
+    </a-assets>
+
+    <!-- ===================================================================== -->
+    <!-- STAGE 1: PURE 360°×180° CLOSED LIVING ROOM (Idle / Free Look State)   -->
+    <!-- ===================================================================== -->
+    <a-entity id="idleRoomStage" visible="true">
+      <!--
+        Strictly centered closed 360° sphere with conformal Möbius pullback (zoomOut=1.55):
+        Steps the viewer comfortably back & slightly higher with ZERO aspect-ratio squishing or
+        elongated legs in BOTH Meta Quest 3 and desktop!
+      -->
+      <a-sphere
+        id="room360Sphere"
+        position="0 1.48 0"
+        radius="14"
+        segments-width="72"
+        segments-height="48"
+        pure-360-sphere="src: #room360Pure; zoomOut: 1.25; pitchShiftDeg: 3.0"
+      ></a-sphere>
+
+      <!--
+        Large, Ergonomic VR Choice Panel:
+        - Flanks the dog cleanly on the open left & right rug areas (zero overlap with legs/paws!)
+        - Big, unmistakable hit targets (0.78m × 0.29m each) with strong hover glow & pop
+        - Lazily tracks viewer's gaze horizontally if they turn far around the 360° room
+      -->
+      <a-entity id="choiceAnchor" position="0 1.48 0">
+        <a-entity id="choicePanel" position="0 -1.20 -1.55" rotation="-34 0 0">
+          <a-entity
+            id="btnHead"
+            class="clickable"
+            position="-0.82 0 0"
+            vr-choice-button="choice: head; titleZh: 摸摸头; titleEn: Pet Head; accent: #f59e0b"
+          ></a-entity>
+
+          <a-entity
+            id="btnPaw"
+            class="clickable"
+            position="0.82 0 0"
+            vr-choice-button="choice: paw; titleZh: 摸摸爪子; titleEn: Touch Paw; accent: #38bdf8"
+          ></a-entity>
+        </a-entity>
+      </a-entity>
+    </a-entity>
+
+    <!-- ===================================================================== -->
+    <!-- STAGE 2: INDEPENDENT IMMERSIVE 3D / SPATIAL VIDEO STAGE               -->
+    <!-- (Fades in cleanly on choice click — zero competing background room!)  -->
+    <!-- ===================================================================== -->
+    <a-entity id="videoTheaterStage" position="0 1.48 0" visible="false">
+      <!--
+        Wide ~92° natural curved immersive Spatial Viewport (16:9 exact 1:1 proportions):
+        - Fills nearly the entire Meta Quest 3 forward field of view (~110°) with zero stretching
+        - Soft Vision-Pro-style feathered outer vignette into calm dark surround
+        - Automatically splits Left/Right eyes when ?stereo=sbs is enabled!
+      -->
+      <a-curvedimage
+        id="headVideoScreen"
+        position="0 0 0"
+        radius="2.55"
+        height="2.30"
+        theta-length="92"
+        theta-start="134"
+        spatial-video-screen="src: #videoHead; featherX: 0.05; featherY: 0.05"
+        visible="false"
+      ></a-curvedimage>
+
+      <a-curvedimage
+        id="pawVideoScreen"
+        position="0 0 0"
+        radius="2.55"
+        height="2.30"
+        theta-length="92"
+        theta-start="134"
+        spatial-video-screen="src: #videoPaw; featherX: 0.05; featherY: 0.05"
+        visible="false"
+      ></a-curvedimage>
+    </a-entity>
+
+    <!-- ===================================================================== -->
+    <!-- CAMERA RIG + VR FADE SPHERE + QUEST 3 CONTROLLERS / HAND TRACKING     -->
+    <!-- ===================================================================== -->
+    <a-entity id="rig" position="0 0 0">
+      <a-camera
+        id="mainCamera"
+        position="0 1.48 0"
+        fov="88"
+        look-controls="magicWindowTrackingEnabled: true"
+        wasd-controls="enabled: false"
+      >
+        <!-- Smooth VR-safe black fade shell around camera for 0.35s cinema transitions -->
+        <a-sphere
+          id="vrFadeSphere"
+          radius="0.35"
+          segments-width="16"
+          segments-height="12"
+          material="color: #0d0b09; shader: flat; side: back; transparent: true; opacity: 0; depthTest: false; depthWrite: false"
+          visible="false"
+        ></a-sphere>
+
+        <!-- Desktop mouse raycaster -->
+        <a-entity
+          id="mouseCursor"
+          cursor="rayOrigin: mouse"
+          raycaster="objects: .clickable"
+        ></a-entity>
+
+        <!-- Optional Gaze-to-Select reticle (?gaze=1) -->
+        <a-entity
+          id="gazeCursor"
+          visible="false"
+          position="0 0 -1.05"
+          geometry="primitive: ring; radiusInner: 0.015; radiusOuter: 0.025"
+          material="color: #ffe3b8; shader: flat; opacity: 0.92"
+          cursor="fuse: true; fuseTimeout: 1400"
+          raycaster="objects: .clickable; enabled: false"
+          animation__fusing="property: scale; startEvents: fusing; from: 1 1 1; to: 1.6 1.6 1.6; dur: 1400; easing: easeInOutQuad"
+          animation__reset="property: scale; startEvents: mouseleave, click; to: 1 1 1; dur: 150"
+        ></a-entity>
+      </a-camera>
+
+      <!-- Meta Quest 3 Controllers (laser + trigger) & Bare Hand Tracking (pinch) -->
+      <a-entity
+        id="leftHand"
+        laser-controls="hand: left"
+        hand-tracking-controls="hand: left"
+        raycaster="objects: .clickable; far: 6; lineColor: #ffe3b8; lineOpacity: 0.85"
+      ></a-entity>
+      <a-entity
+        id="rightHand"
+        laser-controls="hand: right"
+        hand-tracking-controls="hand: right"
+        raycaster="objects: .clickable; far: 6; lineColor: #ffe3b8; lineOpacity: 0.85"
+      ></a-entity>
+    </a-entity>
+  </a-scene>
+
+  <script>
+    /**
+     * Pure Closed 360°×180° Sphere Shader with Conformal Möbius Pullback:
+     * Scaling stereographic coordinates from the back pole pulls the front scene & dog
+     * comfortably further away while preserving 100% conformal angles (zero squishing/stretching!).
+     */
+    AFRAME.registerComponent("pure-360-sphere", {
+      schema: {
+        src: { type: "selector" },
+        zoomOut: { type: "number", default: 1.55 },
+        pitchShiftDeg: { type: "number", default: 4.0 }
+      },
+      init: function () {
+        const setup = () => {
+          const mesh = this.el.getObject3D("mesh");
+          const imgEl = this.data.src;
+          if (!mesh || !imgEl) return;
+
+          const tex = new THREE.Texture(imgEl);
+          tex.colorSpace = THREE.NoColorSpace;
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          if (imgEl.complete) {
+            tex.needsUpdate = true;
+          } else {
+            imgEl.addEventListener("load", () => { tex.needsUpdate = true; }, { once: true });
+          }
+
+          const pRad = (this.data.pitchShiftDeg * Math.PI) / 180.0;
+
+          mesh.material = new THREE.ShaderMaterial({
+            side: THREE.BackSide,
+            depthWrite: false,
+            uniforms: {
+              uMap: { value: tex },
+              uZoomOut: { value: this.data.zoomOut },
+              uCosP: { value: Math.cos(pRad) },
+              uSinP: { value: Math.sin(pRad) }
+            },
+            vertexShader: `
+              varying vec3 vDir;
+              void main() {
+                vDir = normalize(position);
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+              }
+            `,
+            fragmentShader: `
+              const float PI = 3.14159265359;
+              const float TWO_PI = 6.28318530718;
+              uniform sampler2D uMap;
+              uniform float uZoomOut;
+              uniform float uCosP;
+              uniform float uSinP;
+              varying vec3 vDir;
+              void main() {
+                vec3 d = normalize(vDir);
+
+                // Gentle eye-height elevation shift (tilts world slightly upward so viewer feels slightly taller)
+                float f0 = -d.z;
+                float u0 = d.y * uCosP + f0 * uSinP;
+                float f1 = -d.y * uSinP + f0 * uCosP;
+                vec2 p0 = vec2(d.x, u0);
+
+                // Conformal Möbius pullback on the sphere (angle-preserving zoom-out from front pole)
+                vec2 stereo = p0 / max(0.0001, 1.0 + f1);
+                vec2 s2 = stereo * uZoomOut;
+                float r2 = dot(s2, s2);
+                float f2 = (1.0 - r2) / (1.0 + r2);
+                vec2 p2 = (2.0 * s2) / (1.0 + r2);
+
+                float lon = atan(p2.x, f2);
+                float lat = asin(clamp(p2.y, -1.0, 1.0));
+                vec2 uv = vec2(0.5 + lon / TWO_PI, 0.5 + lat / PI);
+                gl_FragColor = vec4(texture2D(uMap, uv).rgb, 1.0);
+              }
+            `
+          });
+        };
+
+        if (this.el.hasLoaded) setup();
+        else this.el.addEventListener("loaded", setup, { once: true });
+      }
+    });
+
+    /**
+     * Independent Immersive Spatial 3D Video Screen Shader:
+     * - Automatically decodes Full/Half Side-by-Side (SBS) 3D videos:
+     *     • Desktop 2D mode: shows clean left-eye half (layer 0) so PC never sees a split double image
+     *     • Meta Quest 3 VR mode: automatically routes Left half -> Left Eye (layer 1) and
+     *       Right half -> Right Eye (layer 2) for true stereoscopic 3D depth with zero URL flags needed!
+     * - Raw NoColorSpace passthrough (exact true video colors, zero gamma shift)
+     * - Soft Vision-Pro-style edge feathering into dark ambient theater
+     */
+    AFRAME.registerComponent("spatial-video-screen", {
+      schema: {
+        src: { type: "selector" },
+        featherX: { type: "number", default: 0.05 },
+        featherY: { type: "number", default: 0.05 },
+        sbs: { type: "boolean", default: true }
+      },
+      init: function () {
+        const params = new URLSearchParams(window.location.search);
+        const isSbs = params.get("stereo") === "2d" ? false : this.data.sbs;
+
+        const setup = () => {
+          const mesh = this.el.getObject3D("mesh");
+          const vidEl = this.data.src;
+          if (!mesh || !vidEl) return;
+
+          const tex = new THREE.VideoTexture(vidEl);
+          tex.colorSpace = THREE.NoColorSpace;
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+
+          const makeMat = (uOffset, uScale) =>
+            new THREE.ShaderMaterial({
+              transparent: true,
+              depthWrite: false,
+              side: THREE.DoubleSide,
+              uniforms: {
+                uMap: { value: tex },
+                uFeatherX: { value: this.data.featherX },
+                uFeatherY: { value: this.data.featherY },
+                uOffsetX: { value: uOffset },
+                uScaleX: { value: uScale }
+              },
+              vertexShader: `
+                varying vec2 vUv;
+                void main() {
+                  vUv = uv;
+                  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }
+              `,
+              fragmentShader: `
+                uniform sampler2D uMap;
+                uniform float uFeatherX;
+                uniform float uFeatherY;
+                uniform float uOffsetX;
+                uniform float uScaleX;
+                varying vec2 vUv;
+                void main() {
+                  // Un-mirror horizontal UVs on inside of curved screen
+                  float u = 1.0 - vUv.x;
+                  float v = vUv.y;
+                  vec2 sampleUv = vec2(u * uScaleX + uOffsetX, v);
+                  vec3 col = texture2D(uMap, sampleUv).rgb;
+
+                  // Soft peripheral fade (Apple Vision Pro Spatial Video feel)
+                  float ax = smoothstep(0.0, uFeatherX, u) * smoothstep(0.0, uFeatherX, 1.0 - u);
+                  float ay = smoothstep(0.0, uFeatherY, v) * smoothstep(0.0, uFeatherY, 1.0 - v);
+                  gl_FragColor = vec4(col, ax * ay);
+                }
+              `
+            });
+
+          if (isSbs) {
+            const leftMesh = mesh;
+            leftMesh.material = makeMat(0.0, 0.5);
+
+            const rightMesh = mesh.clone();
+            rightMesh.material = makeMat(0.5, 0.5);
+            mesh.parent.add(rightMesh);
+
+            const applyEyeLayers = (inRealXrStereo) => {
+              if (inRealXrStereo) {
+                // Real WebXR stereo session (e.g., Meta Quest 3): Left eye = layer 1, Right eye = layer 2
+                leftMesh.layers.set(1);
+                rightMesh.layers.set(2);
+              } else {
+                // Desktop 2D & Desktop Fullscreen: clean single-eye left view on layer 0
+                leftMesh.layers.set(0);
+                rightMesh.layers.set(2);
+              }
+            };
+
+            const sceneEl = this.el.sceneEl;
+            const checkRealXr = () =>
+              !!(sceneEl && sceneEl.renderer && sceneEl.renderer.xr && sceneEl.renderer.xr.isPresenting);
+
+            applyEyeLayers(checkRealXr());
+            if (sceneEl) {
+              const bindXrEvents = () => {
+                if (sceneEl.renderer && sceneEl.renderer.xr) {
+                  sceneEl.renderer.xr.addEventListener("sessionstart", () => applyEyeLayers(true));
+                  sceneEl.renderer.xr.addEventListener("sessionend", () => applyEyeLayers(false));
+                }
+              };
+              if (sceneEl.renderer) bindXrEvents();
+              else sceneEl.addEventListener("renderstart", bindXrEvents, { once: true });
+
+              sceneEl.addEventListener("enter-vr", () => applyEyeLayers(checkRealXr()));
+              sceneEl.addEventListener("exit-vr", () => applyEyeLayers(false));
+            }
+          } else {
+            mesh.material = makeMat(0.0, 1.0);
+          }
+        };
+
+        if (this.el.hasLoaded) setup();
+        else this.el.addEventListener("loaded", setup, { once: true });
+      }
+    });
+
+    /**
+     * Large, high-contrast, easy-to-click VR button cards (two-line Chinese + English)
+     */
+    function createLargeButtonTexture(titleZh, titleEn, accentColor, isHovered) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 640;
+      canvas.height = 240;
+      const ctx = canvas.getContext("2d");
+
+      const pad = 16;
+      const w = canvas.width - pad * 2;
+      const h = canvas.height - pad * 2;
+      const r = 46;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Soft outer glow when hovered
+      if (isHovered) {
+        ctx.shadowColor = accentColor;
+        ctx.shadowBlur = 24;
+      }
+
+      ctx.beginPath();
+      ctx.roundRect(pad, pad, w, h, r);
+      ctx.fillStyle = isHovered ? "rgba(34, 27, 21, 0.96)" : "rgba(20, 17, 14, 0.84)";
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = isHovered ? 9 : 5;
+      ctx.strokeStyle = isHovered ? accentColor : "rgba(255, 236, 208, 0.65)";
+      ctx.stroke();
+
+      // Accent pill bar on left
+      ctx.beginPath();
+      ctx.roundRect(pad + 34, canvas.height / 2 - 42, 16, 84, 8);
+      ctx.fillStyle = accentColor;
+      ctx.fill();
+
+      // Primary Chinese label (big & unmistakable)
+      ctx.fillStyle = "#fffaf2";
+      ctx.font = "700 58px 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(titleZh, pad + 82, canvas.height / 2 - 22);
+
+      // Secondary English label
+      ctx.fillStyle = isHovered ? accentColor : "rgba(255, 236, 208, 0.85)";
+      ctx.font = "600 34px 'Segoe UI', -apple-system, sans-serif";
+      ctx.fillText(titleEn, pad + 84, canvas.height / 2 + 40);
+
+      return canvas;
+    }
+
+    AFRAME.registerComponent("vr-choice-button", {
+      schema: {
+        choice: { type: "string" },
+        titleZh: { type: "string" },
+        titleEn: { type: "string" },
+        accent: { type: "string", default: "#f59e0b" }
+      },
+      init: function () {
+        const el = this.el;
+        const { choice, titleZh, titleEn, accent } = this.data;
+
+        // Generous 0.78m x 0.29m clickable card — super easy to aim and click in VR & PC
+        const plane = document.createElement("a-plane");
+        plane.setAttribute("width", "0.78");
+        plane.setAttribute("height", "0.29");
+        plane.classList.add("clickable");
+
+        const normalTex = new THREE.CanvasTexture(createLargeButtonTexture(titleZh, titleEn, accent, false));
+        const hoverTex = new THREE.CanvasTexture(createLargeButtonTexture(titleZh, titleEn, accent, true));
+        normalTex.colorSpace = THREE.SRGBColorSpace;
+        hoverTex.colorSpace = THREE.SRGBColorSpace;
+
+        plane.addEventListener("loaded", () => {
+          const mesh = plane.getObject3D("mesh");
+          if (mesh) {
+            mesh.material = new THREE.MeshBasicMaterial({
+              map: normalTex,
+              transparent: true,
+              side: THREE.DoubleSide
+            });
+          }
+        });
+
+        plane.addEventListener("mouseenter", () => {
+          document.body.classList.add("hovering-btn");
+          el.setAttribute("scale", "1.08 1.08 1.08");
+          const mesh = plane.getObject3D("mesh");
+          if (mesh) {
+            mesh.material.map = hoverTex;
+            mesh.material.needsUpdate = true;
+          }
+        });
+
+        plane.addEventListener("mouseleave", () => {
+          document.body.classList.remove("hovering-btn");
+          el.setAttribute("scale", "1 1 1");
+          const mesh = plane.getObject3D("mesh");
+          if (mesh) {
+            mesh.material.map = normalTex;
+            mesh.material.needsUpdate = true;
+          }
+        });
+
+        plane.addEventListener("click", () => {
+          window.dispatchEvent(new CustomEvent("dog-choice", { detail: { choice } }));
+        });
+
+        el.appendChild(plane);
+      }
+    });
+
+    // Main Dual-Stage Controller + Smooth VR Fade Transitions + Study Logger
+    (() => {
+      const params = new URLSearchParams(window.location.search);
+      const mode = params.get("mode") || "phase2";
+      const gazeEnabled = params.get("gaze") === "1";
+      const participantId = params.get("pid") || ("P_" + Math.random().toString(36).slice(2, 6).toUpperCase());
+
+      const sceneEl = document.getElementById("vrScene");
+      const enterVrBtn = document.getElementById("enterVrBtn");
+      const toastEl = document.getElementById("toast");
+      const idleRoomStage = document.getElementById("idleRoomStage");
+      const videoTheaterStage = document.getElementById("videoTheaterStage");
+      const choiceAnchor = document.getElementById("choiceAnchor");
+      const choicePanel = document.getElementById("choicePanel");
+      const vrFadeSphere = document.getElementById("vrFadeSphere");
+      const mainCamera = document.getElementById("mainCamera");
+      const gazeCursor = document.getElementById("gazeCursor");
+
+      const videos = {
+        head: document.getElementById("videoHead"),
+        paw: document.getElementById("videoPaw")
+      };
+      const screens = {
+        head: document.getElementById("headVideoScreen"),
+        paw: document.getElementById("pawVideoScreen")
+      };
+
+      enterVrBtn.addEventListener("click", () => {
+        if (sceneEl && sceneEl.enterVR) sceneEl.enterVR();
+      });
+      sceneEl.addEventListener("enter-vr", () => enterVrBtn.classList.add("hidden-in-vr"));
+      sceneEl.addEventListener("exit-vr", () => enterVrBtn.classList.remove("hidden-in-vr"));
+
+      if (mode === "phase1") {
+        choicePanel.setAttribute("visible", "false");
+      }
+      if (gazeEnabled) {
+        gazeCursor.setAttribute("visible", "true");
+        gazeCursor.setAttribute("raycaster", "objects: .clickable; enabled: true");
+      }
+
+      // Gentle desktop initial downward tilt (-18°) so full dog + paws + rug buttons frame cleanly
+      const DEFAULT_DESKTOP_PITCH_RAD = (-18 * Math.PI) / 180;
+      mainCamera.addEventListener("loaded", () => {
+        const lc = mainCamera.components["look-controls"];
+        if (lc && lc.pitchObject && !sceneEl.is("vr-mode")) {
+          lc.pitchObject.rotation.x = DEFAULT_DESKTOP_PITCH_RAD;
+        }
+      });
+
+      // Gentle gaze-aware horizontal follow for choicePanel:
+      // Stays calmly centered in front of the dog when looking forward; if the viewer turns
+      // > 45° around the 360° room, smoothly brings the buttons within easy reach!
+      const tmpEuler = new THREE.Euler(0, 0, 0, "YXZ");
+      const tmpQuat = new THREE.Quaternion();
+      let currentPanelYaw = 0;
+
+      function updateChoicePanelFollow() {
+        if (currentState === "idle") {
+          mainCamera.object3D.getWorldQuaternion(tmpQuat);
+          tmpEuler.setFromQuaternion(tmpQuat, "YXZ");
+          const camYaw = tmpEuler.y;
+          let diff = camYaw - currentPanelYaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+
+          // Deadzone of ±35° so buttons never jitter while reading/clicking; follows smoothly beyond 35°
+          const deadzone = (35 * Math.PI) / 180;
+          if (Math.abs(diff) > deadzone) {
+            const target = camYaw - Math.sign(diff) * deadzone;
+            let stepDiff = target - currentPanelYaw;
+            while (stepDiff > Math.PI) stepDiff -= Math.PI * 2;
+            while (stepDiff < -Math.PI) stepDiff += Math.PI * 2;
+            currentPanelYaw += stepDiff * 0.06;
+            choiceAnchor.object3D.rotation.y = currentPanelYaw;
+          }
+        }
+        requestAnimationFrame(updateChoicePanelFollow);
+      }
+      requestAnimationFrame(updateChoicePanelFollow);
+
+      let currentState = "idle"; // "idle" | "transition" | "playing"
+      let idleEnteredAt = performance.now();
+      let toastTimer = null;
+      const logs = [];
+
+      function showToast(msg, ms = 2400) {
+        toastEl.textContent = msg;
+        toastEl.classList.add("visible");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove("visible"), ms);
+      }
+
+      Object.values(videos).forEach((v) => {
+        v.addEventListener("ended", () => returnToIdleRoom());
+        v.load();
+      });
+
+      function animateFade(fromOpacity, toOpacity, durationMs) {
+        return new Promise((resolve) => {
+          vrFadeSphere.setAttribute("visible", "true");
+          const t0 = performance.now();
+          function step(now) {
+            const p = Math.min(1, (now - t0) / durationMs);
+            const ease = p * p * (3 - 2 * p);
+            const val = fromOpacity + (toOpacity - fromOpacity) * ease;
+            vrFadeSphere.setAttribute("material", "opacity", val);
+            if (p < 1) {
+              requestAnimationFrame(step);
+            } else {
+              if (toOpacity <= 0.001) {
+                vrFadeSphere.setAttribute("visible", "false");
+              }
+              resolve();
+            }
+          }
+          requestAnimationFrame(step);
+        });
+      }
+
+      function getHeadRotation() {
+        const rot = mainCamera.getAttribute("rotation") || { x: 0, y: 0, z: 0 };
+        return {
+          pitch: Number(rot.x.toFixed(1)),
+          yaw: Number(rot.y.toFixed(1))
+        };
+      }
+
+      function centerDesktopCamera(pitchRad) {
+        const lc = mainCamera.components["look-controls"];
+        if (lc && lc.yawObject && lc.pitchObject) {
+          lc.yawObject.rotation.y = 0;
+          lc.pitchObject.rotation.x = pitchRad;
+        }
+      }
+
+      function isRealXr() {
+        return !!(sceneEl && sceneEl.renderer && sceneEl.renderer.xr && sceneEl.renderer.xr.isPresenting);
+      }
+
+      async function returnToIdleRoom() {
+        if (currentState !== "playing") return;
+        currentState = "transition";
+
+        await animateFade(0, 1, 350);
+
+        Object.values(videos).forEach((v) => {
+          v.pause();
+          try { v.currentTime = 0; } catch (_) {}
+        });
+        screens.head.setAttribute("visible", "false");
+        screens.paw.setAttribute("visible", "false");
+        videoTheaterStage.setAttribute("visible", "false");
+
+        idleRoomStage.setAttribute("visible", "true");
+        if (mode !== "phase1") {
+          choicePanel.setAttribute("visible", "true");
+        }
+
+        if (!isRealXr()) {
+          centerDesktopCamera(DEFAULT_DESKTOP_PITCH_RAD);
+          mainCamera.setAttribute("look-controls", "enabled: true");
+        }
+
+        await animateFade(1, 0, 350);
+        currentState = "idle";
+        idleEnteredAt = performance.now();
+      }
+
+      async function playChoice(choice) {
+        if (currentState !== "idle") return;
+        currentState = "transition";
+        document.body.classList.remove("hovering-btn");
+
+        const now = performance.now();
+        const hesitationSec = Number(((now - idleEnteredAt) / 1000).toFixed(2));
+        const headRot = getHeadRotation();
+
+        logs.push({
+          trial: logs.length + 1,
+          participantId,
+          choice,
+          hesitationSec,
+          headYawDeg: headRot.yaw,
+          headPitchDeg: headRot.pitch,
+          timestampISO: new Date().toISOString()
+        });
+        try {
+          localStorage.setItem(`vr_dog_logs_${participantId}`, JSON.stringify(logs));
+        } catch (_) {}
+
+        const videoEl = videos[choice];
+        const screenEl = screens[choice];
+
+        // Start playback inside the user gesture BEFORE the async fade so Quest/Chrome never blocks audio!
+        try {
+          videoEl.currentTime = 0;
+          await videoEl.play();
+        } catch (err) {
+          console.error("Video playback blocked:", err);
+          showToast("请再点击一次以允许视频播放声音");
+          currentState = "idle";
+          return;
+        }
+
+        // Smooth 0.35s fade-out from 360° living room
+        await animateFade(0, 1, 350);
+
+        // Hide 360° living room & buttons; reveal independent dark spatial video stage
+        idleRoomStage.setAttribute("visible", "false");
+        choicePanel.setAttribute("visible", "false");
+
+        if (isRealXr()) {
+          // Align the independent 3D video screen directly in front of where the Quest 3 viewer is facing!
+          mainCamera.object3D.getWorldQuaternion(tmpQuat);
+          tmpEuler.setFromQuaternion(tmpQuat, "YXZ");
+          videoTheaterStage.object3D.rotation.set(0, tmpEuler.y, 0);
+        } else {
+          videoTheaterStage.object3D.rotation.set(0, 0, 0);
+          centerDesktopCamera(0);
+          mainCamera.setAttribute("look-controls", "enabled: false");
+        }
+
+        screens.head.setAttribute("visible", choice === "head");
+        screens.paw.setAttribute("visible", choice === "paw");
+        videoTheaterStage.setAttribute("visible", "true");
+        // Re-sync video cleanly to the start frame right as it fades in
+        try { videoEl.currentTime = 0; } catch (_) {}
+
+        currentState = "playing";
+        await animateFade(1, 0, 350);
+      }
+
+      window.addEventListener("dog-choice", (e) => {
+        playChoice(e.detail.choice);
+      });
+
+      // Press "E" on desktop keyboard to export CSV audience study log
+      window.addEventListener("keydown", (e) => {
+        if (e.key.toLowerCase() !== "e") return;
+        if (!logs.length) {
+          showToast("目前还没有记录到点击数据");
+          return;
+        }
+        const headers = ["trial", "participantId", "choice", "hesitationSec", "headYawDeg", "headPitchDeg", "timestampISO"];
+        const rows = [
+          headers.join(","),
+          ...logs.map((r) => headers.map((h) => JSON.stringify(r[h] ?? "")).join(","))
+        ];
+        const blob = new Blob(["\uFEFF" + rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `vr_dog_study_${participantId}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast(`已导出 ${logs.length} 条观众交互记录 CSV`);
+      });
+
+      window.getDogStudyLogs = () => logs;
+    })();
+  </script>
+</body>
+</html>
