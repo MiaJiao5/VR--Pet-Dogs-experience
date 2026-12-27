@@ -209,41 +209,7 @@
     </a-entity>
 
     <!-- ===================================================================== -->
-    <!-- STAGE 2: INDEPENDENT IMMERSIVE 3D SBS SPATIAL VIDEO STAGE             -->
-    <!-- Clean flat 16:9 Spatial Plane dead-center in front of viewer's eyes   -->
-    <!-- ===================================================================== -->
-    <a-entity id="videoTheaterStage" position="0 1.48 0" visible="false">
-      <a-plane
-        id="headVideoScreen"
-        position="0 0 -2.05"
-        width="3.64"
-        height="2.05"
-        spatial-video-screen="src: #videoHead; featherX: 0.04; featherY: 0.04; sbs: true"
-        visible="false"
-      ></a-plane>
-
-      <a-plane
-        id="pawVideoScreen"
-        position="0 0 -2.05"
-        width="3.64"
-        height="2.05"
-        spatial-video-screen="src: #videoPaw; featherX: 0.04; featherY: 0.04; sbs: true"
-        visible="false"
-      ></a-plane>
-
-      <!-- In-VR status pill shown over the theater while the video buffers / retries -->
-      <a-plane
-        id="theaterStatusBanner"
-        position="0 0 -1.6"
-        width="1.05"
-        height="0.175"
-        visible="false"
-        vr-status-banner
-      ></a-plane>
-    </a-entity>
-
-    <!-- ===================================================================== -->
-    <!-- CAMERA RIG + WEBXR FADE SHELL + PURE BARE-HAND TRACKING               -->
+    <!-- CAMERA RIG + HEAD-LOCKED FULL-FOV 3D VIDEO + FADE SHELL + BARE HANDS  -->
     <!-- ===================================================================== -->
     <a-entity id="rig" position="0 0 0">
       <a-camera
@@ -253,6 +219,38 @@
         look-controls="magicWindowTrackingEnabled: true"
         wasd-controls="enabled: false"
       >
+        <!-- STAGE 2: Head-locked full-FOV 3D SBS video (0-lag child of mainCamera,
+             6.40×3.60m @ z=-1.65m covers 95°V × 125°H -> 100% fills Quest 3S & Desktop FOV with ZERO black borders!) -->
+        <a-entity id="videoTheaterStage" position="0 0 0" visible="false">
+          <a-plane
+            id="headVideoScreen"
+            position="0 0 -1.65"
+            width="6.40"
+            height="3.60"
+            spatial-video-screen="src: #videoHead; featherX: 0; featherY: 0; sbs: true"
+            visible="false"
+          ></a-plane>
+
+          <a-plane
+            id="pawVideoScreen"
+            position="0 0 -1.65"
+            width="6.40"
+            height="3.60"
+            spatial-video-screen="src: #videoPaw; featherX: 0; featherY: 0; sbs: true"
+            visible="false"
+          ></a-plane>
+
+          <!-- In-VR status pill shown over the video while buffering / retrying -->
+          <a-plane
+            id="theaterStatusBanner"
+            position="0 -0.28 -1.25"
+            width="0.82"
+            height="0.135"
+            visible="false"
+            vr-status-banner
+          ></a-plane>
+        </a-entity>
+
         <!-- VR-safe fade shell driven by WebXR tick() -->
         <a-sphere
           id="vrFadeSphere"
@@ -545,9 +543,10 @@
           tex.magFilter = THREE.LinearFilter;
           this.videoTex = tex;
 
+          const useFeather = this.data.featherX > 0.0001 || this.data.featherY > 0.0001;
           const makeMat = (uOffset, uScale) =>
             new THREE.ShaderMaterial({
-              transparent: true,
+              transparent: useFeather,
               depthWrite: false,
               side: THREE.DoubleSide,
               uniforms: {
@@ -577,8 +576,8 @@
                   vec2 sampleUv = vec2(u * uScaleX + uOffsetX, v);
                   vec3 col = texture2D(uMap, sampleUv).rgb;
 
-                  float ax = smoothstep(0.0, uFeatherX, u) * smoothstep(0.0, uFeatherX, 1.0 - u);
-                  float ay = smoothstep(0.0, uFeatherY, v) * smoothstep(0.0, uFeatherY, 1.0 - v);
+                  float ax = uFeatherX > 0.0001 ? smoothstep(0.0, uFeatherX, u) * smoothstep(0.0, uFeatherX, 1.0 - u) : 1.0;
+                  float ay = uFeatherY > 0.0001 ? smoothstep(0.0, uFeatherY, v) * smoothstep(0.0, uFeatherY, 1.0 - v) : 1.0;
                   gl_FragColor = vec4(col, ax * ay);
                 }
               `
@@ -1210,6 +1209,12 @@
         this.videoProgress = { head: 0, paw: 0 };
         if (this.debugEnabled && this.debugPanel) this.debugPanel.setAttribute("visible", "true");
         this.vrFadeSphere = document.getElementById("vrFadeSphere");
+        this.vrFadeSphere.addEventListener("loaded", () => {
+          const fm = this.vrFadeSphere.getObject3D("mesh");
+          if (fm) fm.renderOrder = 1000;
+        });
+        this.handMeshLeft = document.getElementById("handMeshLeft");
+        this.handMeshRight = document.getElementById("handMeshRight");
         this.mainCamera = document.getElementById("mainCamera");
         this.gazeCursor = document.getElementById("gazeCursor");
 
@@ -1597,6 +1602,9 @@
         this.screens.paw.setAttribute("visible", "false");
         this.videoTheaterStage.setAttribute("visible", "false");
 
+        if (this.handMeshLeft) this.handMeshLeft.setAttribute("visible", "true");
+        if (this.handMeshRight) this.handMeshRight.setAttribute("visible", "true");
+
         this.idleRoomStage.setAttribute("visible", "true");
         if (this.mode !== "phase1" && this.roomLoaded) {
           this.choicePanel.setAttribute("visible", "true");
@@ -1675,16 +1683,14 @@
 
         this.idleRoomStage.setAttribute("visible", "false");
         this.choicePanel.setAttribute("visible", "false");
+        if (this.handMeshLeft) this.handMeshLeft.setAttribute("visible", "false");
+        if (this.handMeshRight) this.handMeshRight.setAttribute("visible", "false");
 
-        if (this.isRealXr()) {
-          this.mainCamera.object3D.getWorldPosition(this.tmpCamPos);
-          this.mainCamera.object3D.getWorldQuaternion(this.tmpQuat);
-          this.tmpEuler.setFromQuaternion(this.tmpQuat, "YXZ");
-          this.videoTheaterStage.object3D.position.copy(this.tmpCamPos);
-          this.videoTheaterStage.object3D.rotation.set(0, this.tmpEuler.y, 0);
-        } else {
-          this.videoTheaterStage.object3D.position.set(0, 1.48, 0);
-          this.videoTheaterStage.object3D.rotation.set(0, 0, 0);
+        // videoTheaterStage is a direct child of mainCamera (0-lag head-locked full-FOV!)
+        this.videoTheaterStage.object3D.position.set(0, 0, 0);
+        this.videoTheaterStage.object3D.rotation.set(0, 0, 0);
+
+        if (!this.isRealXr()) {
           this.centerDesktopCamera(0);
           this.mainCamera.setAttribute("look-controls", "enabled: false");
         }
