@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Golden Retriever 360° VR Experience (Meta Quest 3)</title>
-  <script src="assets/aframe.min.js"></script>
+  <script src="assets/aframe.min.js?v=4"></script>
   <style>
     html, body {
       margin: 0;
@@ -90,6 +90,25 @@
     #toast.visible {
       opacity: 1;
     }
+
+    /* Keep videos rendered (NEVER display:none) so Meta Quest Browser / Chromium
+       always decodes video frames for WebGL THREE.VideoTexture in immersive WebXR! */
+    .xr-video-pool {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 4px;
+      height: 4px;
+      opacity: 0.001;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: -1;
+    }
+
+    .xr-video-pool video {
+      width: 2px;
+      height: 2px;
+    }
   </style>
 </head>
 <body>
@@ -100,40 +119,42 @@
   <div id="toast" role="status" aria-live="polite"></div>
 
   <!--
-    Start with preload="none" so the 4K 360° living room renders in <1s without competing
-    with 10 MB of video downloads; once the 4K room is on screen, JS silently preloads both videos!
+    Videos start with preload="none" so the 4K 360° living room renders first without
+    competing with 10 MB of video downloads; once the 4K room is ready, both videos
+    silently buffer in background. Kept rendered (not display:none) for Quest WebXR decoding.
   -->
-  <video
-    id="videoHead"
-    src="assets/dog_head_sbs.mp4"
-    preload="none"
-    playsinline
-    webkit-playsinline
-    crossorigin="anonymous"
-    style="display:none"
-  ></video>
-  <video
-    id="videoPaw"
-    src="assets/dog_paw_sbs.mp4"
-    preload="none"
-    playsinline
-    webkit-playsinline
-    crossorigin="anonymous"
-    style="display:none"
-  ></video>
+  <div class="xr-video-pool" aria-hidden="true">
+    <video
+      id="videoHead"
+      src="assets/dog_head_sbs.mp4?v=4"
+      preload="none"
+      playsinline
+      webkit-playsinline
+      crossorigin="anonymous"
+    ></video>
+    <video
+      id="videoPaw"
+      src="assets/dog_paw_sbs.mp4?v=4"
+      preload="none"
+      playsinline
+      webkit-playsinline
+      crossorigin="anonymous"
+    ></video>
+  </div>
 
   <!--
     QUEST-3-SAFE DUAL-STAGE VR ARCHITECTURE:
-    - Exact 4K Power-of-Two (4096×2048) 360° sphere loaded directly via THREE.TextureLoader (fast, never stalls!)
-    - All animations, fades, and head-following run inside A-Frame's WebXR-safe tick() loop
-      (never paused by Meta Quest 3 like window.requestAnimationFrame!)
-    - Pure Bare-Hand Gesture Control (Guide Ray + Pinch + Fingertip Poke, zero controllers needed!)
+    - Exact 4K Power-of-Two (4096×2048) 360° sphere loaded directly via THREE.TextureLoader
+    - Options remain hidden until the 4K 360° room has finished loading on screen
+    - All animations, fades, head-tracking, and VideoTexture updates run inside A-Frame tick()
+      (never stalled by WebXR pausing window.requestAnimationFrame / requestVideoFrameCallback!)
+    - Pure Bare-Hand Gesture Control: Guide Ray + Sticky-Hover Pinch + Full-Card Fingertip Poke
   -->
   <a-scene
     id="vrScene"
     background="color: #14110e"
     renderer="antialias: true; colorManagement: true"
-    vr-mode-ui="enabled: true"
+    vr-mode-ui="enabled: false"
     webxr="optionalFeatures: local-floor, bounded-floor, hand-tracking"
     loading-screen="enabled: false"
     vr-experience-controller
@@ -148,17 +169,17 @@
         radius="14"
         segments-width="64"
         segments-height="40"
-        pure-360-sphere="url: assets/room_360_closed.jpg; zoomOut: 1.25; pitchShiftDeg: 3.0"
+        pure-360-sphere="url: assets/room_360_closed.jpg?v=4; zoomOut: 1.25; pitchShiftDeg: 3.0"
       ></a-sphere>
 
       <!--
         Ergonomic Bare-Hand VR Choice Panel:
+        - Starts hidden (visible="false") and reveals ONLY AFTER the 4K 360° scene finishes loading
         - Automatically tracks viewer's real head height & position in Meta Quest 3 (seated or standing)
-        - 0.68m arm's-reach distance: reachable directly with your glowing index fingertip (Poke)
-          OR from relaxed chest height using Quest 3's bare-hand guide ray + thumb-index pinch!
+        - 0.68m arm's-reach distance: reachable directly with fingertip poke OR Quest 3 bare-hand guide ray + pinch
       -->
       <a-entity id="choiceAnchor" position="0 1.48 0">
-        <a-entity id="choicePanel" position="0 -0.26 -0.68" rotation="-18 0 0">
+        <a-entity id="choicePanel" position="0 -0.26 -0.68" rotation="-18 0 0" visible="false">
           <a-entity
             id="btnHead"
             class="clickable"
@@ -173,13 +194,23 @@
             vr-choice-button="choice: paw; titleZh: 摸摸爪子; titleEn: Touch Paw; accent: #38bdf8"
           ></a-entity>
         </a-entity>
+
+        <!-- In-VR 3D status pill (visible inside Quest 3 headset during loading/buffering/errors) -->
+        <a-plane
+          id="vrStatusBanner"
+          position="0 -0.42 -0.72"
+          rotation="-16 0 0"
+          width="0.52"
+          height="0.085"
+          visible="false"
+          vr-status-banner
+        ></a-plane>
       </a-entity>
     </a-entity>
 
     <!-- ===================================================================== -->
     <!-- STAGE 2: INDEPENDENT IMMERSIVE 3D SBS SPATIAL VIDEO STAGE             -->
     <!-- Clean flat 16:9 Spatial Plane dead-center in front of viewer's eyes   -->
-    <!-- (ZERO banana cylinder warp, ZERO off-center bottom black arch!)       -->
     <!-- ===================================================================== -->
     <a-entity id="videoTheaterStage" position="0 1.48 0" visible="false">
       <a-plane
@@ -212,7 +243,7 @@
         look-controls="magicWindowTrackingEnabled: true"
         wasd-controls="enabled: false"
       >
-        <!-- VR-safe fade shell driven by WebXR tick() (never gets stuck black!) -->
+        <!-- VR-safe fade shell driven by WebXR tick() -->
         <a-sphere
           id="vrFadeSphere"
           radius="0.35"
@@ -253,20 +284,23 @@
         hand-tracking-controls="hand: right; modelStyle: mesh; modelColor: #f0d5be"
       ></a-entity>
 
-      <!-- Pure Bare-Hand Gesture Pointer (Guide Ray + Pinch + Glowing Fingertip Poke) -->
+      <!-- Pure Bare-Hand Gesture Pointer (Guide Ray + Sticky Pinch + Full-Card Poke + Controller Fallback) -->
       <a-entity id="xrPointerSystem" xr-universal-pointer></a-entity>
     </a-entity>
   </a-scene>
 
   <script>
+    window.__vrRoomReady = false;
+
     /**
-     * Quest-3-Safe 4K 360° Sphere Loader:
-     * Uses THREE.TextureLoader directly on exact Power-of-Two 4096×2048 JPEG so it loads fast,
-     * never stalls A-Frame's loading screen, and immediately clears the status badge on ready.
+     * Quest-3 / Quest-3S Safe 4K 360° Sphere Loader:
+     * Loads exact 4096×2048 JPEG via HTMLImageElement, creates a fresh THREE.Texture with
+     * LinearFilter + generateMipmaps=false ONLY AFTER decode completes (avoiding WebGL2
+     * immutable texStorage2D mutation & mipmap VRAM spikes on Adreno/Quest 3S), then reveals options.
      */
     AFRAME.registerComponent("pure-360-sphere", {
       schema: {
-        url: { type: "string", default: "assets/room_360_closed.jpg" },
+        url: { type: "string", default: "assets/room_360_closed.jpg?v=4" },
         zoomOut: { type: "number", default: 1.25 },
         pitchShiftDeg: { type: "number", default: 3.0 }
       },
@@ -276,88 +310,93 @@
           if (!mesh) return;
 
           const statusEl = document.getElementById("loadStatus");
-          const loader = new THREE.TextureLoader();
-          loader.setCrossOrigin("anonymous");
-
           const pRad = (this.data.pitchShiftDeg * Math.PI) / 180.0;
 
-          const tex = loader.load(
-            this.data.url,
-            (loadedTex) => {
-              loadedTex.colorSpace = THREE.NoColorSpace;
-              loadedTex.wrapS = THREE.RepeatWrapping;
-              loadedTex.wrapT = THREE.ClampToEdgeWrapping;
-              loadedTex.generateMipmaps = true;
-              loadedTex.minFilter = THREE.LinearMipmapLinearFilter;
-              loadedTex.magFilter = THREE.LinearFilter;
-              if (this.el.sceneEl && this.el.sceneEl.renderer) {
-                const maxAniso = this.el.sceneEl.renderer.capabilities.getMaxAnisotropy();
-                loadedTex.anisotropy = Math.min(maxAniso, 8);
-              }
-              loadedTex.needsUpdate = true;
-              if (statusEl) statusEl.classList.add("done");
-              // Now that the 4K room is visible on screen, silently buffer both videos in background!
-              window.dispatchEvent(new CustomEvent("room-ready"));
-            },
-            undefined,
-            (err) => {
-              console.error("Failed to load 4K 360 texture:", err);
-              if (statusEl) {
-                statusEl.textContent = "贴图加载失败，请刷新重试 (Texture load failed)";
-              }
-            }
-          );
-
-          tex.colorSpace = THREE.NoColorSpace;
-          tex.wrapS = THREE.RepeatWrapping;
-          tex.wrapT = THREE.ClampToEdgeWrapping;
-
-          mesh.material = new THREE.ShaderMaterial({
+          // Clean dark placeholder shell until the 4K image is fully decoded (no empty sampler2D bound!)
+          mesh.material = new THREE.MeshBasicMaterial({
+            color: 0x14110e,
             side: THREE.BackSide,
-            depthWrite: false,
-            uniforms: {
-              uMap: { value: tex },
-              uZoomOut: { value: this.data.zoomOut },
-              uCosP: { value: Math.cos(pRad) },
-              uSinP: { value: Math.sin(pRad) }
-            },
-            vertexShader: `
-              varying vec3 vDir;
-              void main() {
-                vDir = normalize(position);
-                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-              }
-            `,
-            fragmentShader: `
-              const float PI = 3.14159265359;
-              const float TWO_PI = 6.28318530718;
-              uniform sampler2D uMap;
-              uniform float uZoomOut;
-              uniform float uCosP;
-              uniform float uSinP;
-              varying vec3 vDir;
-              void main() {
-                vec3 d = normalize(vDir);
-
-                float f0 = -d.z;
-                float u0 = d.y * uCosP + f0 * uSinP;
-                float f1 = -d.y * uSinP + f0 * uCosP;
-                vec2 p0 = vec2(d.x, u0);
-
-                // Conformal Möbius pullback on the unit sphere (angle-preserving 1.25x zoom-out)
-                vec2 stereo = p0 / max(0.0001, 1.0 + f1);
-                vec2 s2 = stereo * uZoomOut;
-                float r2 = dot(s2, s2);
-                float f2 = (1.0 - r2) / (1.0 + r2);
-                vec2 p2 = (2.0 * s2) / (1.0 + r2);
-
-                float lon = atan(p2.x, f2);
-                float lat = asin(clamp(p2.y, -1.0, 1.0));
-                vec2 uv = vec2(0.5 + lon / TWO_PI, 0.5 + lat / PI);
-                gl_FragColor = vec4(texture2D(uMap, uv).rgb, 1.0);
-              }
-            `
+            depthWrite: false
           });
+
+          const applyLoadedImage = (img) => {
+            const loadedTex = new THREE.Texture(img);
+            loadedTex.colorSpace = THREE.NoColorSpace;
+            loadedTex.wrapS = THREE.RepeatWrapping;
+            loadedTex.wrapT = THREE.ClampToEdgeWrapping;
+            loadedTex.generateMipmaps = false;
+            loadedTex.minFilter = THREE.LinearFilter;
+            loadedTex.magFilter = THREE.LinearFilter;
+            loadedTex.needsUpdate = true;
+
+            mesh.material = new THREE.ShaderMaterial({
+              side: THREE.BackSide,
+              depthWrite: false,
+              uniforms: {
+                uMap: { value: loadedTex },
+                uZoomOut: { value: this.data.zoomOut },
+                uCosP: { value: Math.cos(pRad) },
+                uSinP: { value: Math.sin(pRad) }
+              },
+              vertexShader: `
+                varying vec3 vDir;
+                void main() {
+                  vDir = normalize(position);
+                  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }
+              `,
+              fragmentShader: `
+                const float PI = 3.14159265359;
+                const float TWO_PI = 6.28318530718;
+                uniform sampler2D uMap;
+                uniform float uZoomOut;
+                uniform float uCosP;
+                uniform float uSinP;
+                varying vec3 vDir;
+                void main() {
+                  vec3 d = normalize(vDir);
+
+                  float f0 = -d.z;
+                  float u0 = d.y * uCosP + f0 * uSinP;
+                  float f1 = -d.y * uSinP + f0 * uCosP;
+                  vec2 p0 = vec2(d.x, u0);
+
+                  // Conformal Möbius pullback on the unit sphere (angle-preserving 1.25x zoom-out)
+                  vec2 stereo = p0 / max(0.0001, 1.0 + f1);
+                  vec2 s2 = stereo * uZoomOut;
+                  float r2 = dot(s2, s2);
+                  float f2 = (1.0 - r2) / (1.0 + r2);
+                  vec2 p2 = (2.0 * s2) / (1.0 + r2);
+
+                  float lon = atan(p2.x, f2);
+                  float lat = asin(clamp(p2.y, -1.0, 1.0));
+                  vec2 uv = vec2(0.5 + lon / TWO_PI, 0.5 + lat / PI);
+                  gl_FragColor = vec4(texture2D(uMap, uv).rgb, 1.0);
+                }
+              `
+            });
+
+            if (statusEl) statusEl.classList.add("done");
+            window.__vrRoomReady = true;
+            window.dispatchEvent(new CustomEvent("room-ready"));
+          };
+
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          img.onload = () => {
+            if (typeof img.decode === "function") {
+              img.decode().then(() => applyLoadedImage(img)).catch(() => applyLoadedImage(img));
+            } else {
+              applyLoadedImage(img);
+            }
+          };
+          img.onerror = (err) => {
+            console.error("Failed to load 4K 360 texture:", err);
+            if (statusEl) {
+              statusEl.textContent = "贴图加载失败，请刷新重试 (Texture load failed)";
+            }
+          };
+          img.src = this.data.url;
         };
 
         if (this.el.hasLoaded) setup();
@@ -366,30 +405,91 @@
     });
 
     /**
+     * In-VR 3D Status Pill (visible inside Meta Quest 3 headset!)
+     */
+    AFRAME.registerComponent("vr-status-banner", {
+      init: function () {
+        this.canvas = document.createElement("canvas");
+        this.canvas.width = 768;
+        this.canvas.height = 128;
+        this.ctx = this.canvas.getContext("2d");
+        this.tex = new THREE.CanvasTexture(this.canvas);
+        this.tex.colorSpace = THREE.SRGBColorSpace;
+
+        const setup = () => {
+          const mesh = this.el.getObject3D("mesh");
+          if (!mesh) return;
+          mesh.material = new THREE.MeshBasicMaterial({
+            map: this.tex,
+            transparent: true,
+            side: THREE.DoubleSide,
+            depthTest: false
+          });
+        };
+
+        if (this.el.hasLoaded) setup();
+        else this.el.addEventListener("loaded", setup, { once: true });
+      },
+      setMessage: function (text) {
+        if (!text) {
+          this.el.setAttribute("visible", "false");
+          return;
+        }
+        const ctx = this.ctx;
+        const w = this.canvas.width;
+        const h = this.canvas.height;
+        ctx.clearRect(0, 0, w, h);
+
+        ctx.beginPath();
+        ctx.roundRect(10, 10, w - 20, h - 20, 48);
+        ctx.fillStyle = "rgba(18, 14, 11, 0.88)";
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = "rgba(255, 224, 178, 0.55)";
+        ctx.stroke();
+
+        ctx.fillStyle = "#fff6e8";
+        ctx.font = "600 34px 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, w / 2, h / 2);
+
+        this.tex.needsUpdate = true;
+        this.el.setAttribute("visible", "true");
+      }
+    });
+
+    /**
      * Independent Immersive Spatial 3D SBS Video Screen Shader:
      * - Real WebXR stereo session (Meta Quest 3): Left eye = layer 1, Right eye = layer 2
      * - Desktop 2D & Desktop Fullscreen: clean single-eye left view on layer 0
+     * - Explicitly drives VideoTexture.needsUpdate in tick() because Quest Browser / Chromium
+     *   pauses or throttles HTMLVideoElement.requestVideoFrameCallback during immersive WebXR!
      */
     AFRAME.registerComponent("spatial-video-screen", {
       schema: {
         src: { type: "selector" },
-        featherX: { type: "number", default: 0.05 },
-        featherY: { type: "number", default: 0.05 },
+        featherX: { type: "number", default: 0.04 },
+        featherY: { type: "number", default: 0.04 },
         sbs: { type: "boolean", default: true }
       },
       init: function () {
         const params = new URLSearchParams(window.location.search);
         const isSbs = params.get("stereo") === "2d" ? false : this.data.sbs;
+        this.videoTex = null;
+        this.videoEl = null;
 
         const setup = () => {
           const mesh = this.el.getObject3D("mesh");
           const vidEl = this.data.src;
           if (!mesh || !vidEl) return;
 
+          this.videoEl = vidEl;
           const tex = new THREE.VideoTexture(vidEl);
           tex.colorSpace = THREE.NoColorSpace;
           tex.minFilter = THREE.LinearFilter;
           tex.magFilter = THREE.LinearFilter;
+          this.videoTex = tex;
 
           const makeMat = (uOffset, uScale) =>
             new THREE.ShaderMaterial({
@@ -418,7 +518,6 @@
                 uniform float uScaleX;
                 varying vec2 vUv;
                 void main() {
-                  // Standard non-mirrored UVs on flat <a-plane>
                   float u = vUv.x;
                   float v = vUv.y;
                   vec2 sampleUv = vec2(u * uScaleX + uOffsetX, v);
@@ -453,19 +552,27 @@
             const checkRealXr = () =>
               !!(sceneEl && sceneEl.renderer && sceneEl.renderer.xr && sceneEl.renderer.xr.isPresenting);
 
-            applyEyeLayers(checkRealXr());
+            this.lastPresenting = null;
+            this.syncEyeLayers = () => {
+              const presenting = checkRealXr();
+              if (presenting === this.lastPresenting) return;
+              this.lastPresenting = presenting;
+              applyEyeLayers(presenting);
+            };
+
+            this.syncEyeLayers();
             if (sceneEl) {
               const bindXrEvents = () => {
                 if (sceneEl.renderer && sceneEl.renderer.xr) {
-                  sceneEl.renderer.xr.addEventListener("sessionstart", () => applyEyeLayers(true));
-                  sceneEl.renderer.xr.addEventListener("sessionend", () => applyEyeLayers(false));
+                  sceneEl.renderer.xr.addEventListener("sessionstart", () => this.syncEyeLayers());
+                  sceneEl.renderer.xr.addEventListener("sessionend", () => this.syncEyeLayers());
                 }
               };
               if (sceneEl.renderer) bindXrEvents();
               else sceneEl.addEventListener("renderstart", bindXrEvents, { once: true });
 
-              sceneEl.addEventListener("enter-vr", () => applyEyeLayers(checkRealXr()));
-              sceneEl.addEventListener("exit-vr", () => applyEyeLayers(false));
+              sceneEl.addEventListener("enter-vr", () => this.syncEyeLayers());
+              sceneEl.addEventListener("exit-vr", () => this.syncEyeLayers());
             }
           } else {
             mesh.material = makeMat(0.0, 1.0);
@@ -474,6 +581,16 @@
 
         if (this.el.hasLoaded) setup();
         else this.el.addEventListener("loaded", setup, { once: true });
+      },
+
+      tick: function () {
+        if (this.syncEyeLayers) this.syncEyeLayers();
+        // Critical for Meta Quest 3 WebXR: force GPU texture upload each XR frame while playing!
+        if (this.videoTex && this.videoEl && this.el.object3D.visible) {
+          if (this.videoEl.readyState >= 2 && !this.videoEl.paused) {
+            this.videoTex.needsUpdate = true;
+          }
+        }
       }
     });
 
@@ -500,7 +617,7 @@
 
       ctx.beginPath();
       ctx.roundRect(pad, pad, w, h, r);
-      ctx.fillStyle = isHovered ? "rgba(34, 27, 21, 0.96)" : "rgba(20, 17, 14, 0.84)";
+      ctx.fillStyle = isHovered ? "rgba(38, 30, 22, 0.96)" : "rgba(20, 17, 14, 0.84)";
       ctx.fill();
 
       ctx.shadowBlur = 0;
@@ -537,7 +654,6 @@
         const el = this.el;
         const { choice, titleZh, titleEn, accent } = this.data;
 
-        // Generous visible button plane (NO invisible hitPlane — Three.js raycaster skips visible:false!)
         const plane = document.createElement("a-plane");
         plane.setAttribute("width", "0.42");
         plane.setAttribute("height", "0.165");
@@ -582,9 +698,15 @@
           }
         });
 
-        plane.addEventListener("mouseenter", () => this.setHoverState(true));
+        plane.addEventListener("mouseenter", () => {
+          const cp = document.getElementById("choicePanel");
+          if (cp && cp.object3D && !cp.object3D.visible) return;
+          this.setHoverState(true);
+        });
         plane.addEventListener("mouseleave", () => this.setHoverState(false));
         plane.addEventListener("click", () => {
+          const cp = document.getElementById("choicePanel");
+          if (cp && cp.object3D && !cp.object3D.visible) return;
           window.dispatchEvent(new CustomEvent("dog-choice", { detail: { choice } }));
         });
 
@@ -595,10 +717,10 @@
     /**
      * Pure Bare-Hand Gesture Control System for Meta Quest 3 (Zero Controllers Needed!):
      * Reads WebXR XRSession.inputSources directly each frame:
-     *   1. Native Quest 3 Bare-Hand Guide Ray + glowing hit dot + pinch (selectstart/select)
-     *   2. Direct Thumb-Index Pinch distance detection on XRHand joints (< 0.025m)
-     *   3. Direct Index-Fingertip Touch/Poke (glowing bead on fingertip + reach out at 0.68m!)
-     *   4. A-Frame hand-tracking-controls `pinchstarted` fallback
+     *   1. Native Quest 3 Bare-Hand Guide Ray + 500ms sticky-hover pinch (immune to pinch hand-jitter!)
+     *   2. Direct Thumb-Index Pinch distance on XRHand joints (< 0.034m with hysteresis)
+     *   3. Direct Index & Middle Fingertip Touch/Poke across the FULL 0.42×0.165m button box!
+     *   4. A-Frame hand-tracking-controls `pinchstarted` + Quest controller trigger fallback
      */
     AFRAME.registerComponent("xr-universal-pointer", {
       init: function () {
@@ -607,13 +729,21 @@
         this.rayDir = new THREE.Vector3();
         this.rayQuat = new THREE.Quaternion();
         this.tipPos = new THREE.Vector3();
+        this.localTip = new THREE.Vector3();
         this.thumbPos = new THREE.Vector3();
         this.btnCenter = new THREE.Vector3();
+
         this.rayVisuals = [];
         this.hoveredBySource = new Map();
+        this.lastHoveredBySource = new Map(); // { btnEl, at } for 500ms sticky-hover pinch grace window
+        this.lastGlobalHovered = null;        // { btnEl, at }
         this.wasPinching = new Map();
+        this.wasTriggerDown = new Map();
+        this.wasPokingBtn = new Set();
         this.actionCooldownUntil = 0;
         this.boundSession = null;
+
+        this.STICKY_HOVER_MS = 550;
 
         const playSoftClickChime = () => {
           try {
@@ -635,27 +765,55 @@
           } catch (_) {}
         };
 
+        this.resolveHoveredButton = (inputSource) => {
+          const now = performance.now();
+          if (inputSource) {
+            const direct = this.hoveredBySource.get(inputSource);
+            if (direct) return direct;
+            const sticky = this.lastHoveredBySource.get(inputSource);
+            if (sticky && (now - sticky.at) <= this.STICKY_HOVER_MS) return sticky.btnEl;
+          }
+          for (const anyBtn of this.hoveredBySource.values()) {
+            if (anyBtn) return anyBtn;
+          }
+          if (this.lastGlobalHovered && (now - this.lastGlobalHovered.at) <= this.STICKY_HOVER_MS) {
+            return this.lastGlobalHovered.btnEl;
+          }
+          return null;
+        };
+
         const triggerChoiceSafe = (choice) => {
           const now = performance.now();
           if (!choice || now < this.actionCooldownUntil) return;
-          this.actionCooldownUntil = now + 1200;
+          this.actionCooldownUntil = now + 1100;
           playSoftClickChime();
           window.dispatchEvent(new CustomEvent("dog-choice", { detail: { choice } }));
         };
         this.triggerChoiceSafe = triggerChoiceSafe;
 
+        this.ensureSessionBound = (session) => {
+          if (!session || session === this.boundSession) return;
+          this.boundSession = session;
+
+          const onXrSelect = (evt) => {
+            const btnEl = this.resolveHoveredButton(evt.inputSource);
+            if (btnEl) {
+              triggerChoiceSafe(btnEl.components["vr-choice-button"]?.data?.choice);
+            }
+          };
+          session.addEventListener("selectstart", onXrSelect);
+          session.addEventListener("select", onXrSelect);
+          session.addEventListener("selectend", onXrSelect);
+        };
+
         ["handMeshLeft", "handMeshRight"].forEach((id) => {
           const handEl = document.getElementById(id);
           if (!handEl) return;
           handEl.addEventListener("pinchstarted", (evt) => {
-            for (const btnEl of this.hoveredBySource.values()) {
-              if (btnEl) {
-                const choice = btnEl.components["vr-choice-button"]?.data?.choice;
-                if (choice) {
-                  triggerChoiceSafe(choice);
-                  return;
-                }
-              }
+            const btnEl = this.resolveHoveredButton(null);
+            if (btnEl) {
+              triggerChoiceSafe(btnEl.components["vr-choice-button"]?.data?.choice);
+              return;
             }
             const pinchPos = evt.detail && evt.detail.position;
             if (pinchPos) {
@@ -665,7 +823,7 @@
               ].filter(Boolean);
               for (const bEl of buttonEls) {
                 bEl.object3D.getWorldPosition(this.btnCenter);
-                if (this.btnCenter.distanceTo(pinchPos) < 0.30) {
+                if (this.btnCenter.distanceTo(pinchPos) < 0.34) {
                   triggerChoiceSafe(bEl.components["vr-choice-button"]?.data?.choice);
                   break;
                 }
@@ -695,15 +853,15 @@
             sceneEl.object3D.add(rayLine);
 
             const hitDot = new THREE.Mesh(
-              new THREE.SphereGeometry(0.016, 14, 14),
+              new THREE.SphereGeometry(0.017, 14, 14),
               new THREE.MeshBasicMaterial({ color: 0xffc857 })
             );
             hitDot.visible = false;
             sceneEl.object3D.add(hitDot);
 
             const tipDot = new THREE.Mesh(
-              new THREE.SphereGeometry(0.011, 12, 12),
-              new THREE.MeshBasicMaterial({ color: 0xffdf99, transparent: true, opacity: 0.9 })
+              new THREE.SphereGeometry(0.012, 12, 12),
+              new THREE.MeshBasicMaterial({ color: 0xffdf99, transparent: true, opacity: 0.92 })
             );
             tipDot.visible = false;
             sceneEl.object3D.add(tipDot);
@@ -711,30 +869,12 @@
             this.rayVisuals.push({ rayLine, hitDot, tipDot });
           }
 
-          const bindSessionEvents = () => {
-            const session = renderer.xr.getSession();
-            if (!session || session === this.boundSession) return;
-            this.boundSession = session;
-
-            const onXrSelect = (evt) => {
-              const btnEl = this.hoveredBySource.get(evt.inputSource);
-              if (btnEl) {
-                triggerChoiceSafe(btnEl.components["vr-choice-button"]?.data?.choice);
-                return;
-              }
-              for (const anyBtn of this.hoveredBySource.values()) {
-                if (anyBtn) {
-                  triggerChoiceSafe(anyBtn.components["vr-choice-button"]?.data?.choice);
-                  return;
-                }
-              }
-            };
-            session.addEventListener("selectstart", onXrSelect);
-            session.addEventListener("select", onXrSelect);
-          };
-
-          renderer.xr.addEventListener("sessionstart", bindSessionEvents);
-          if (renderer.xr.isPresenting) bindSessionEvents();
+          renderer.xr.addEventListener("sessionstart", () => {
+            this.ensureSessionBound(renderer.xr.getSession());
+          });
+          if (renderer.xr.isPresenting) {
+            this.ensureSessionBound(renderer.xr.getSession());
+          }
         };
 
         const sceneEl = this.el.sceneEl;
@@ -759,13 +899,18 @@
         const refSpace = renderer.xr.getReferenceSpace();
         if (!frame || !session || !refSpace) return;
 
+        // Guarantee selectstart/select listeners are ALWAYS bound to the live XRSession
+        this.ensureSessionBound(session);
+
         const choicePanel = document.getElementById("choicePanel");
         const idleStage = document.getElementById("idleRoomStage");
         const isChoiceVisible =
           choicePanel &&
           idleStage &&
-          choicePanel.getAttribute("visible") !== false &&
-          idleStage.getAttribute("visible") !== false;
+          choicePanel.object3D &&
+          idleStage.object3D &&
+          choicePanel.object3D.visible &&
+          idleStage.object3D.visible;
 
         const buttonEls = [
           document.getElementById("btnHead"),
@@ -782,7 +927,9 @@
           });
         }
 
+        const now = performance.now();
         const hoveredSet = new Set();
+        const pokedNow = new Set();
         const activeSources = Array.from(session.inputSources || []);
 
         this.rayVisuals.forEach(({ rayLine, hitDot, tipDot }) => {
@@ -796,6 +943,7 @@
           if (visualIdx >= this.rayVisuals.length) break;
           const vis = this.rayVisuals[visualIdx++];
 
+          // 1. Bare-Hand Guide Ray (and Controller Ray)
           if (isChoiceVisible && inputSource.targetRaySpace) {
             const rayPose = frame.getPose(inputSource.targetRaySpace, refSpace);
             if (rayPose) {
@@ -814,11 +962,14 @@
               posAttr.setXYZ(0, this.rayOrigin.x, this.rayOrigin.y, this.rayOrigin.z);
               posAttr.setXYZ(1, endPt.x, endPt.y, endPt.z);
               posAttr.needsUpdate = true;
+              vis.rayLine.material.color.setHex(hits.length > 0 ? 0xffc857 : 0xffe4ad);
               vis.rayLine.visible = true;
 
               if (hits.length > 0) {
                 const btnEl = hits[0].object.userData.buttonEl;
                 this.hoveredBySource.set(inputSource, btnEl);
+                this.lastHoveredBySource.set(inputSource, { btnEl, at: now });
+                this.lastGlobalHovered = { btnEl, at: now };
                 hoveredSet.add(btnEl);
                 vis.hitDot.position.copy(hits[0].point);
                 vis.hitDot.visible = true;
@@ -830,46 +981,94 @@
             this.hoveredBySource.set(inputSource, null);
           }
 
+          // 2. Controller Trigger / Button fallback (if user picks up a Quest Touch controller)
+          if (isChoiceVisible && inputSource.gamepad && inputSource.gamepad.buttons && inputSource.gamepad.buttons.length > 0) {
+            const btn0 = inputSource.gamepad.buttons[0];
+            const isDown = !!(btn0 && (btn0.pressed || btn0.value > 0.6));
+            const wasDown = !!this.wasTriggerDown.get(inputSource);
+            this.wasTriggerDown.set(inputSource, isDown);
+            if (isDown && !wasDown) {
+              const targetBtn = this.resolveHoveredButton(inputSource);
+              if (targetBtn) {
+                this.triggerChoiceSafe(targetBtn.components["vr-choice-button"]?.data?.choice);
+              }
+            }
+          }
+
+          // 3. Direct Bare-Hand Fingertip Poke (full 0.42×0.165m rectangular card box!) + Direct Thumb-Index Pinch
           if (isChoiceVisible && inputSource.hand && typeof frame.getJointPose === "function") {
             const idxJoint = inputSource.hand.get("index-finger-tip");
+            const midJoint = inputSource.hand.get("middle-finger-tip");
             const thumbJoint = inputSource.hand.get("thumb-tip");
             const idxPose = idxJoint ? frame.getJointPose(idxJoint, refSpace) : null;
+            const midPose = midJoint ? frame.getJointPose(midJoint, refSpace) : null;
             const thumbPose = thumbJoint ? frame.getJointPose(thumbJoint, refSpace) : null;
 
-            if (idxPose) {
-              const ip = idxPose.transform.position;
-              this.tipPos.set(ip.x, ip.y, ip.z);
-              vis.tipDot.position.copy(this.tipPos);
-              vis.tipDot.visible = true;
+            const checkFingerPoke = (pose, isPrimary) => {
+              if (!pose) return;
+              const fp = pose.transform.position;
+              this.tipPos.set(fp.x, fp.y, fp.z);
+              if (isPrimary) {
+                vis.tipDot.position.copy(this.tipPos);
+                vis.tipDot.visible = true;
+              }
 
               for (const bEl of buttonEls) {
-                bEl.object3D.getWorldPosition(this.btnCenter);
-                const d = this.tipPos.distanceTo(this.btnCenter);
-                if (d < 0.22) hoveredSet.add(bEl);
-                if (d < 0.16) {
-                  this.triggerChoiceSafe(bEl.components["vr-choice-button"]?.data?.choice);
+                this.localTip.copy(this.tipPos);
+                bEl.object3D.worldToLocal(this.localTip);
+
+                // Card is 0.42m wide (±0.21) × 0.165m tall (±0.0825)
+                const inHoverBox =
+                  Math.abs(this.localTip.x) <= 0.245 &&
+                  Math.abs(this.localTip.y) <= 0.125 &&
+                  Math.abs(this.localTip.z) <= 0.16;
+
+                const inPokeBox =
+                  Math.abs(this.localTip.x) <= 0.23 &&
+                  Math.abs(this.localTip.y) <= 0.11 &&
+                  Math.abs(this.localTip.z) <= 0.095;
+
+                if (inHoverBox) {
+                  hoveredSet.add(bEl);
+                  this.lastHoveredBySource.set(inputSource, { btnEl: bEl, at: now });
+                  this.lastGlobalHovered = { btnEl: bEl, at: now };
+                }
+                if (inPokeBox) {
+                  pokedNow.add(bEl);
+                  if (!this.wasPokingBtn.has(bEl)) {
+                    this.triggerChoiceSafe(bEl.components["vr-choice-button"]?.data?.choice);
+                  }
                   break;
                 }
               }
+            };
 
-              if (thumbPose) {
-                const tp = thumbPose.transform.position;
-                this.thumbPos.set(tp.x, tp.y, tp.z);
-                const pinchDist = this.tipPos.distanceTo(this.thumbPos);
-                const isPinchingNow = pinchDist < 0.026;
-                const wasPinchingBefore = !!this.wasPinching.get(inputSource);
-                this.wasPinching.set(inputSource, isPinchingNow);
+            checkFingerPoke(idxPose, true);
+            checkFingerPoke(midPose, false);
 
-                if (isPinchingNow && !wasPinchingBefore) {
-                  const targetBtn = this.hoveredBySource.get(inputSource);
-                  if (targetBtn) {
-                    this.triggerChoiceSafe(targetBtn.components["vr-choice-button"]?.data?.choice);
-                  }
+            // Direct thumb-index pinch with comfortable Quest 3 threshold + hysteresis
+            if (idxPose && thumbPose) {
+              const ip = idxPose.transform.position;
+              const tp = thumbPose.transform.position;
+              this.tipPos.set(ip.x, ip.y, ip.z);
+              this.thumbPos.set(tp.x, tp.y, tp.z);
+              const pinchDist = this.tipPos.distanceTo(this.thumbPos);
+
+              const wasPinchingBefore = !!this.wasPinching.get(inputSource);
+              const isPinchingNow = wasPinchingBefore ? (pinchDist < 0.048) : (pinchDist < 0.034);
+              this.wasPinching.set(inputSource, isPinchingNow);
+
+              if (isPinchingNow && !wasPinchingBefore) {
+                const targetBtn = this.resolveHoveredButton(inputSource);
+                if (targetBtn) {
+                  this.triggerChoiceSafe(targetBtn.components["vr-choice-button"]?.data?.choice);
                 }
               }
             }
           }
         }
+
+        this.wasPokingBtn = pokedNow;
 
         buttonEls.forEach((bEl) => {
           const comp = bEl.components["vr-choice-button"];
@@ -881,8 +1080,11 @@
     });
 
     /**
-     * WebXR-Safe Scene Controller (runs inside A-Frame's tick() loop instead of window.requestAnimationFrame
-     * so fade transitions and head-height tracking NEVER freeze inside Meta Quest 3 VR sessions!)
+     * WebXR-Safe Scene Controller:
+     * - Reveals the two choice cards ONLY AFTER the 4K 360° living room finishes loading
+     * - Unlocks video autoplay cleanly without racing with playChoice()
+     * - Runs fades & head-tracking inside A-Frame's WebXR-safe tick() loop
+     * - Displays in-VR 3D status text during buffering/errors so feedback is always visible in Quest 3
      */
     AFRAME.registerComponent("vr-experience-controller", {
       init: function () {
@@ -899,6 +1101,7 @@
         this.videoTheaterStage = document.getElementById("videoTheaterStage");
         this.choiceAnchor = document.getElementById("choiceAnchor");
         this.choicePanel = document.getElementById("choicePanel");
+        this.vrStatusBanner = document.getElementById("vrStatusBanner");
         this.vrFadeSphere = document.getElementById("vrFadeSphere");
         this.mainCamera = document.getElementById("mainCamera");
         this.gazeCursor = document.getElementById("gazeCursor");
@@ -912,9 +1115,13 @@
           paw: document.getElementById("pawVideoScreen")
         };
 
+        this.roomLoaded = false;
+        this.videosUnlocked = false;
+        this.activeChoice = null;
         this.currentState = "idle"; // "idle" | "transition" | "playing"
         this.idleEnteredAt = performance.now();
         this.toastTimer = null;
+        this.vrStatusTimer = null;
         this.logs = [];
         this.fadeAnim = null;
 
@@ -924,16 +1131,28 @@
         this.currentPanelYaw = 0;
         this.DEFAULT_DESKTOP_PITCH_RAD = (-14 * Math.PI) / 180;
 
+        // Unlock videos on Enter VR click AND on any first user touch/click on the page
         this.enterVrBtn.addEventListener("click", () => {
           this.unlockVideosForQuest();
           if (this.sceneEl && this.sceneEl.enterVR) this.sceneEl.enterVR();
         });
-        this.sceneEl.addEventListener("enter-vr", () => this.enterVrBtn.classList.add("hidden-in-vr"));
-        this.sceneEl.addEventListener("exit-vr", () => this.enterVrBtn.classList.remove("hidden-in-vr"));
+        const unlockOnce = () => this.unlockVideosForQuest();
+        window.addEventListener("pointerdown", unlockOnce, { once: true, passive: true });
+        window.addEventListener("touchend", unlockOnce, { once: true, passive: true });
 
-        if (this.mode === "phase1") {
-          this.choicePanel.setAttribute("visible", "false");
-        }
+        this.sceneEl.addEventListener("enter-vr", () => {
+          this.enterVrBtn.classList.add("hidden-in-vr");
+          if (!this.roomLoaded) {
+            this.setVrStatus("正在加载 4K 客厅… Loading 4K Scene…");
+          }
+        });
+        this.sceneEl.addEventListener("exit-vr", () => {
+          this.enterVrBtn.classList.remove("hidden-in-vr");
+        });
+
+        // Options stay hidden until room-ready fires
+        this.choicePanel.setAttribute("visible", "false");
+
         if (this.gazeEnabled) {
           this.gazeCursor.setAttribute("visible", "true");
           this.gazeCursor.setAttribute("raycaster", "objects: .clickable; enabled: true");
@@ -946,17 +1165,18 @@
           }
         });
 
-        Object.values(this.videos).forEach((v) => {
-          v.addEventListener("ended", () => this.returnToIdleRoom());
+        Object.entries(this.videos).forEach(([key, v]) => {
+          v.addEventListener("ended", () => {
+            if (this.activeChoice === key) this.returnToIdleRoom();
+          });
         });
 
-        // Start silently preloading both 5 MB videos ONLY AFTER the 4K 360° room finishes rendering
-        window.addEventListener("room-ready", () => {
-          Object.values(this.videos).forEach((v) => {
-            v.preload = "auto";
-            v.load();
-          });
-        }, { once: true });
+        // Reveal the two choice cards ONLY AFTER the 4K 360° room finishes loading
+        if (window.__vrRoomReady) {
+          this.onRoomReady();
+        } else {
+          window.addEventListener("room-ready", () => this.onRoomReady(), { once: true });
+        }
 
         window.addEventListener("dog-choice", (e) => {
           this.playChoice(e.detail.choice);
@@ -986,27 +1206,125 @@
         window.getDogStudyLogs = () => this.logs;
       },
 
+      onRoomReady: function () {
+        if (this.roomLoaded) return;
+        this.roomLoaded = true;
+        this.setVrStatus("");
+
+        if (this.mode !== "phase1" && this.currentState === "idle") {
+          this.choicePanel.setAttribute("visible", "true");
+          this.idleEnteredAt = performance.now();
+        }
+
+        // Silently buffer both videos AFTER the 4K room is on screen, WITHOUT resetting unlock state!
+        Object.values(this.videos).forEach((v) => {
+          if (v.preload !== "auto") {
+            v.preload = "auto";
+            if (!this.videosUnlocked && v.readyState === 0) {
+              try { v.load(); } catch (_) {}
+            }
+          }
+        });
+      },
+
       isRealXr: function () {
         return !!(this.sceneEl && this.sceneEl.renderer && this.sceneEl.renderer.xr && this.sceneEl.renderer.xr.isPresenting);
       },
 
+      setVrStatus: function (msg, autoHideMs = 0) {
+        clearTimeout(this.vrStatusTimer);
+        const comp = this.vrStatusBanner && this.vrStatusBanner.components && this.vrStatusBanner.components["vr-status-banner"];
+        if (comp && comp.setMessage) {
+          comp.setMessage(msg);
+        }
+        if (msg && autoHideMs > 0) {
+          this.vrStatusTimer = setTimeout(() => this.setVrStatus(""), autoHideMs);
+        }
+      },
+
       unlockVideosForQuest: function () {
-        Object.values(this.videos).forEach((v) => {
+        if (this.videosUnlocked) return;
+        this.videosUnlocked = true;
+
+        Object.entries(this.videos).forEach(([key, v]) => {
           try {
+            v.preload = "auto";
+            if (this.currentState !== "idle" || this.activeChoice === key) return;
             v.muted = true;
             const p = v.play();
             if (p && typeof p.then === "function") {
               p.then(() => {
-                v.pause();
-                v.currentTime = 0;
-                v.muted = false;
+                // Only pause if the user hasn't already selected THIS video!
+                if (this.activeChoice !== key) {
+                  v.pause();
+                  try { v.currentTime = 0; } catch (_) {}
+                  v.muted = false;
+                }
               }).catch(() => {
-                v.muted = false;
+                if (this.activeChoice !== key) {
+                  v.muted = false;
+                }
               });
             }
           } catch (_) {
             v.muted = false;
           }
+        });
+      },
+
+      startVideoWithFallback: function (videoEl, timeoutMs = 15000) {
+        return new Promise((resolve, reject) => {
+          let settled = false;
+          const finish = (ok, err) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (ok) resolve();
+            else reject(err || new Error("Video play failed"));
+          };
+
+          const timer = setTimeout(() => {
+            finish(false, new Error("Video load timeout"));
+          }, timeoutMs);
+
+          const attemptPlay = async () => {
+            if (videoEl.preload !== "auto") videoEl.preload = "auto";
+            if (videoEl.readyState >= 1) {
+              try { videoEl.currentTime = 0; } catch (_) {}
+            }
+
+            // 1. Try with audio first
+            videoEl.muted = false;
+            try {
+              await videoEl.play();
+              finish(true);
+              return;
+            } catch (e1) {
+              console.warn("Unmuted play blocked, retrying muted:", e1);
+            }
+
+            // 2. Fallback to muted playback (always allowed in Quest Browser / Chromium!)
+            videoEl.muted = true;
+            try {
+              await videoEl.play();
+              finish(true);
+              return;
+            } catch (e2) {
+              console.warn("Muted play failed, reloading once:", e2);
+            }
+
+            // 3. Final recovery: reload source and play muted
+            try {
+              videoEl.load();
+              videoEl.muted = true;
+              await videoEl.play();
+              finish(true);
+            } catch (e3) {
+              finish(false, e3);
+            }
+          };
+
+          attemptPlay();
         });
       },
 
@@ -1058,12 +1376,13 @@
           v.pause();
           try { v.currentTime = 0; } catch (_) {}
         });
+        this.activeChoice = null;
         this.screens.head.setAttribute("visible", "false");
         this.screens.paw.setAttribute("visible", "false");
         this.videoTheaterStage.setAttribute("visible", "false");
 
         this.idleRoomStage.setAttribute("visible", "true");
-        if (this.mode !== "phase1") {
+        if (this.mode !== "phase1" && this.roomLoaded) {
           this.choicePanel.setAttribute("visible", "true");
         }
 
@@ -1078,8 +1397,12 @@
       },
 
       playChoice: async function (choice) {
-        if (this.currentState !== "idle") return;
+        if (!this.roomLoaded || this.currentState !== "idle") return;
+        const videoEl = this.videos[choice];
+        if (!videoEl) return;
+
         this.currentState = "transition";
+        this.activeChoice = choice;
         document.body.classList.remove("hovering-btn");
 
         const now = performance.now();
@@ -1099,27 +1422,22 @@
           localStorage.setItem(`vr_dog_logs_${this.participantId}`, JSON.stringify(this.logs));
         } catch (_) {}
 
-        const videoEl = this.videos[choice];
+        // Show immediate in-VR feedback so user knows click registered inside Quest 3S
+        this.setVrStatus("正在打开视频… Opening video…");
+
         try {
-          if (videoEl.readyState >= 1) {
-            try { videoEl.currentTime = 0; } catch (_) {}
-          }
-          // Try playing with audio first; if Quest Browser blocks unmuted autoplay, auto-fallback to muted so video ALWAYS plays!
-          videoEl.muted = false;
-          try {
-            await videoEl.play();
-          } catch (audioErr) {
-            console.warn("Unmuted play blocked, retrying muted:", audioErr);
-            videoEl.muted = true;
-            await videoEl.play();
-          }
+          await this.startVideoWithFallback(videoEl, 15000);
         } catch (err) {
           console.error("Video playback failed:", err);
-          this.showToast("视频正在缓冲，请稍后再试 (Buffering...)");
+          const errTag = (err && err.name) ? err.name : "Error";
+          this.showToast(`视频加载失败 (${errTag})，请再试一次`);
+          this.setVrStatus(`视频播放失败 (${errTag}) · 请再点一次`, 3500);
+          this.activeChoice = null;
           this.currentState = "idle";
           return;
         }
 
+        this.setVrStatus("");
         await this.animateFade(0, 1, 320);
 
         this.idleRoomStage.setAttribute("visible", "false");
