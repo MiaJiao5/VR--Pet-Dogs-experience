@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Golden Retriever 360° VR Experience (Meta Quest 3)</title>
-  <script src="assets/aframe.min.js?v=5"></script>
+  <script src="assets/aframe.min.js?v=6"></script>
   <style>
     html, body {
       margin: 0;
@@ -126,7 +126,7 @@
   <div class="xr-video-pool" aria-hidden="true">
     <video
       id="videoHead"
-      src="assets/dog_head_sbs.mp4?v=5"
+      src="assets/dog_head_sbs.mp4?v=6"
       preload="none"
       playsinline
       webkit-playsinline
@@ -134,7 +134,7 @@
     ></video>
     <video
       id="videoPaw"
-      src="assets/dog_paw_sbs.mp4?v=5"
+      src="assets/dog_paw_sbs.mp4?v=6"
       preload="none"
       playsinline
       webkit-playsinline
@@ -169,7 +169,7 @@
         radius="14"
         segments-width="64"
         segments-height="40"
-        pure-360-sphere="url: assets/room_360_closed.jpg?v=5; zoomOut: 1.25; pitchShiftDeg: 3.0"
+        pure-360-sphere="url: assets/room_360_closed.jpg?v=6; zoomOut: 1.25; pitchShiftDeg: 3.0"
       ></a-sphere>
 
       <!--
@@ -320,7 +320,7 @@
      */
     AFRAME.registerComponent("pure-360-sphere", {
       schema: {
-        url: { type: "string", default: "assets/room_360_closed.jpg?v=5" },
+        url: { type: "string", default: "assets/room_360_closed.jpg?v=6" },
         zoomOut: { type: "number", default: 1.25 },
         pitchShiftDeg: { type: "number", default: 3.0 }
       },
@@ -641,7 +641,9 @@
         if (this.syncEyeLayers) this.syncEyeLayers();
         // Critical for Meta Quest 3 WebXR: force GPU texture upload each XR frame while playing!
         if (this.videoTex && this.videoEl && this.el.object3D.visible) {
-          if (this.videoEl.readyState >= 2 && !this.videoEl.paused) {
+          const vt = this.videoEl.currentTime;
+          if (this.videoEl.readyState >= 2 && vt !== this.lastUploadedTime) {
+            this.lastUploadedTime = vt;
             this.videoTex.needsUpdate = true;
           }
         }
@@ -1163,6 +1165,9 @@
         this.debugEnabled = params.get("debug") === "1";
         this.currentStatusMsg = "";
         this.lastPlayError = null;
+        this.videoReady = { head: false, paw: false };
+        this.videoLoading = { head: false, paw: false };
+        this.videoProgress = { head: 0, paw: 0 };
         if (this.debugEnabled && this.debugPanel) this.debugPanel.setAttribute("visible", "true");
         this.vrFadeSphere = document.getElementById("vrFadeSphere");
         this.mainCamera = document.getElementById("mainCamera");
@@ -1291,15 +1296,51 @@
           this.idleEnteredAt = performance.now();
         }
 
-        // Silently buffer both videos AFTER the 4K room is on screen, WITHOUT resetting unlock state!
-        Object.values(this.videos).forEach((v) => {
-          if (v.preload !== "auto") {
-            v.preload = "auto";
-            if (!this.videosUnlocked && v.readyState === 0) {
-              try { v.load(); } catch (_) {}
-            }
+        // Download BOTH videos fully into memory AFTER the 4K room is on screen,
+        // so playback in Quest never stutters waiting for Wi-Fi / GitHub Pages.
+        this.preloadVideoBlob("head");
+        this.preloadVideoBlob("paw");
+      },
+
+      preloadVideoBlob: async function (key) {
+        const v = this.videos[key];
+        if (!v || this.videoReady[key] || this.videoLoading[key]) return;
+        this.videoLoading[key] = true;
+        const url = v.getAttribute("src");
+        try {
+          const res = await fetch(url, { cache: "force-cache" });
+          if (!res.ok || !res.body) throw new Error("HTTP " + res.status);
+          const total = Number(res.headers.get("Content-Length")) || 0;
+          const reader = res.body.getReader();
+          const chunks = [];
+          let received = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            received += value.length;
+            this.videoProgress[key] = total ? Math.min(99, Math.floor((received / total) * 100)) : 0;
           }
-        });
+          const blob = new Blob(chunks, { type: "video/mp4" });
+          const blobUrl = URL.createObjectURL(blob);
+          if (this.activeChoice === key) { try { v.pause(); } catch (_) {} }
+          v.removeAttribute("crossorigin");
+          v.src = blobUrl;
+          v.preload = "auto";
+          v.load();
+          this.videoProgress[key] = 100;
+          this.videoReady[key] = true;
+          this.debugLog(`BLOB ${key} ready ${(received / 1048576).toFixed(1)}MB`);
+          if (this.activeChoice === key && this.currentState === "playing") {
+            this.lastRetryAt = 0; // monitorPlayback will start it immediately
+          }
+        } catch (e) {
+          this.debugLog(`BLOB ${key} failed (${e && e.message}), streaming instead`);
+          v.preload = "auto";
+          this.videoReady[key] = true;
+        } finally {
+          this.videoLoading[key] = false;
+        }
       },
 
       isRealXr: function () {
@@ -1343,7 +1384,7 @@
 
         Object.entries(this.videos).forEach(([key, v]) => {
           if (this.activeChoice === key) return;
-          v.preload = "auto";
+          if (!this.videoReady[key]) return;
           const settle = () => {
             if (this.activeChoice === key) return;
             try { v.pause(); } catch (_) {}
@@ -1351,7 +1392,7 @@
             v.muted = false;
           };
           try {
-            v.muted = false;
+            v.muted = true; // silent unlock: no audible blip of the other video
             const p = v.play();
             if (p && typeof p.then === "function") {
               p.then(() => {
@@ -1529,9 +1570,13 @@
         }
         videoEl.muted = false;
         this.lastPlayError = null;
-        this.requestPlay(videoEl, "initial");
-
-        this.setVrStatus("正在打开视频… Opening video…");
+        if (this.videoReady[choice]) {
+          this.requestPlay(videoEl, "initial");
+          this.setVrStatus("正在打开视频… Opening video…");
+        } else {
+          this.preloadVideoBlob(choice);
+          this.setVrStatus(`正在下载视频 ${this.videoProgress[choice]}% · Downloading…`);
+        }
         this.enterTheater(choice);
       },
 
@@ -1574,6 +1619,20 @@
         if (!v || v.ended) return;
 
         const now = performance.now();
+
+        if (!this.videoReady[this.activeChoice]) {
+          const dlMsg = `正在下载视频 ${this.videoProgress[this.activeChoice]}% · Downloading…`;
+          if (dlMsg !== this.currentStatusMsg) {
+            [this.vrStatusBanner, this.theaterStatusBanner].forEach((b) => {
+              const comp = b && b.components && b.components["vr-status-banner"];
+              if (comp && comp.setMessage) comp.setMessage(dlMsg);
+            });
+            this.currentStatusMsg = dlMsg;
+          }
+          this.playStartedAt = now; // don't count download time toward the give-up timeout
+          return;
+        }
+
         const isRunning = !v.paused && v.readyState >= 3 && v.currentTime > 0.05;
 
         if (isRunning) {
