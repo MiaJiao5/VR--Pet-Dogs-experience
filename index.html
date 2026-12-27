@@ -220,22 +220,25 @@
         wasd-controls="enabled: false"
       >
         <!-- STAGE 2: Head-locked full-FOV 3D SBS video (0-lag child of mainCamera,
-             6.40×3.60m @ z=-1.65m covers 95°V × 125°H -> 100% fills Quest 3S & Desktop FOV with ZERO black borders!) -->
+             placed slightly lower at y=-0.32m & tilted -8° so the viewer naturally looks
+             downward ("俯视") at the Golden Retriever with ZERO black borders in any direction!) -->
         <a-entity id="videoTheaterStage" position="0 0 0" visible="false">
           <a-plane
             id="headVideoScreen"
-            position="0 0 -1.65"
-            width="6.40"
-            height="3.60"
+            position="0 -0.22 -1.65"
+            rotation="-3 0 0"
+            width="7.68"
+            height="4.32"
             spatial-video-screen="src: #videoHead; featherX: 0; featherY: 0; sbs: true"
             visible="false"
           ></a-plane>
 
           <a-plane
             id="pawVideoScreen"
-            position="0 0 -1.65"
-            width="6.40"
-            height="3.60"
+            position="0 -0.22 -1.65"
+            rotation="-3 0 0"
+            width="7.68"
+            height="4.32"
             spatial-video-screen="src: #videoPaw; featherX: 0; featherY: 0; sbs: true"
             visible="false"
           ></a-plane>
