@@ -761,15 +761,22 @@
           }
         });
 
-        plane.addEventListener("mouseenter", () => {
+        const isBtnInteractive = () => {
+          const sceneEl = el.sceneEl;
+          const ctrl = sceneEl && sceneEl.components && sceneEl.components["vr-experience-controller"];
+          if (ctrl && (ctrl.currentState !== "idle" || !ctrl.roomLoaded)) return false;
           const cp = document.getElementById("choicePanel");
-          if (cp && cp.object3D && !cp.object3D.visible) return;
+          const idle = document.getElementById("idleRoomStage");
+          return !!(cp && idle && cp.object3D && idle.object3D && cp.object3D.visible && idle.object3D.visible);
+        };
+
+        plane.addEventListener("mouseenter", () => {
+          if (!isBtnInteractive()) return;
           this.setHoverState(true);
         });
         plane.addEventListener("mouseleave", () => this.setHoverState(false));
         plane.addEventListener("click", () => {
-          const cp = document.getElementById("choicePanel");
-          if (cp && cp.object3D && !cp.object3D.visible) return;
+          if (!isBtnInteractive()) return;
           window.dispatchEvent(new CustomEvent("dog-choice", { detail: { choice } }));
         });
 
@@ -845,10 +852,24 @@
           return null;
         };
 
+        const isChoiceInteractive = () => {
+          const sceneEl = this.el.sceneEl;
+          const ctrl = sceneEl && sceneEl.components && sceneEl.components["vr-experience-controller"];
+          if (ctrl && (ctrl.currentState !== "idle" || !ctrl.roomLoaded)) return false;
+          const cp = document.getElementById("choicePanel");
+          const idle = document.getElementById("idleRoomStage");
+          return !!(cp && idle && cp.object3D && idle.object3D && cp.object3D.visible && idle.object3D.visible);
+        };
+        this.isChoiceInteractive = isChoiceInteractive;
+
         const triggerChoiceSafe = (choice) => {
+          if (!isChoiceInteractive()) return;
           const now = performance.now();
           if (!choice || now < this.actionCooldownUntil) return;
           this.actionCooldownUntil = now + 1100;
+          this.hoveredBySource.clear();
+          this.lastHoveredBySource.clear();
+          this.lastGlobalHovered = null;
           playSoftClickChime();
           window.dispatchEvent(new CustomEvent("dog-choice", { detail: { choice } }));
         };
@@ -859,6 +880,7 @@
           this.boundSession = session;
 
           const onXrSelect = (evt) => {
+            if (!isChoiceInteractive()) return;
             const btnEl = this.resolveHoveredButton(evt.inputSource);
             if (btnEl) {
               triggerChoiceSafe(btnEl.components["vr-choice-button"]?.data?.choice);
@@ -873,6 +895,7 @@
           const handEl = document.getElementById(id);
           if (!handEl) return;
           handEl.addEventListener("pinchstarted", (evt) => {
+            if (!isChoiceInteractive()) return;
             const btnEl = this.resolveHoveredButton(null);
             if (btnEl) {
               triggerChoiceSafe(btnEl.components["vr-choice-button"]?.data?.choice);
@@ -965,21 +988,22 @@
         // Guarantee selectstart/select listeners are ALWAYS bound to the live XRSession
         this.ensureSessionBound(session);
 
-        const choicePanel = document.getElementById("choicePanel");
-        const idleStage = document.getElementById("idleRoomStage");
-        const isChoiceVisible =
-          choicePanel &&
-          idleStage &&
-          choicePanel.object3D &&
-          idleStage.object3D &&
-          choicePanel.object3D.visible &&
-          idleStage.object3D.visible;
+        const isChoiceVisible = this.isChoiceInteractive();
 
         if (!isChoiceVisible) {
+          this.hoveredBySource.clear();
+          this.lastHoveredBySource.clear();
+          this.lastGlobalHovered = null;
+          this.wasPokingBtn.clear();
           this.rayVisuals.forEach(({ rayLine, hitDot, tipDot }) => {
             rayLine.visible = false;
             hitDot.visible = false;
             tipDot.visible = false;
+          });
+          ["btnHead", "btnPaw"].forEach((id) => {
+            const bEl = document.getElementById(id);
+            const comp = bEl && bEl.components && bEl.components["vr-choice-button"];
+            if (comp && comp.setHoverState) comp.setHoverState(false);
           });
           return;
         }
