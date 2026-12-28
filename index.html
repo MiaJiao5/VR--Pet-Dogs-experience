@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Golden Retriever 360° VR Experience (Meta Quest 3)</title>
-  <script src="assets/aframe.min.js?v=7"></script>
+  <script src="assets/aframe.min.js?v=14"></script>
   <style>
     html, body {
       margin: 0;
@@ -1034,11 +1034,16 @@
             hitDot.visible = false;
             tipDot.visible = false;
           });
-          ["btnHead", "btnPaw"].forEach((id) => {
-            const bEl = document.getElementById(id);
-            const comp = bEl && bEl.components && bEl.components["vr-choice-button"];
-            if (comp && comp.setHoverState) comp.setHoverState(false);
-          });
+          const ctrl = sceneEl && sceneEl.components && sceneEl.components["vr-experience-controller"];
+          const cp = document.getElementById("choicePanel");
+          const isConfirming = !!(ctrl && ctrl.currentState === "transition" && cp && cp.object3D && cp.object3D.visible);
+          if (!isConfirming) {
+            ["btnHead", "btnPaw"].forEach((id) => {
+              const bEl = document.getElementById(id);
+              const comp = bEl && bEl.components && bEl.components["vr-choice-button"];
+              if (comp && comp.setHoverState) comp.setHoverState(false);
+            });
+          }
           return;
         }
 
@@ -1658,6 +1663,17 @@
         }
       },
 
+      waitXrMs: function (durationMs) {
+        return new Promise((resolve) => {
+          if (this.xrWait && this.xrWait.resolve) {
+            const prev = this.xrWait;
+            this.xrWait = null;
+            prev.resolve();
+          }
+          this.xrWait = { elapsed: 0, duration: durationMs, resolve };
+        });
+      },
+
       returnToIdleRoom: async function (reasonMsg) {
         if (this.currentState !== "playing") return;
         this.currentState = "transition";
@@ -1679,9 +1695,7 @@
         if (this.handMeshRight) this.handMeshRight.setAttribute("visible", "true");
 
         this.idleRoomStage.setAttribute("visible", "true");
-        if (this.mode !== "phase1" && this.roomLoaded) {
-          this.choicePanel.setAttribute("visible", "true");
-        }
+        this.choicePanel.setAttribute("visible", "false");
 
         if (!this.isRealXr()) {
           this.centerDesktopCamera(this.DEFAULT_DESKTOP_PITCH_RAD);
@@ -1691,6 +1705,13 @@
         if (reasonMsg) this.setVrStatus(reasonMsg, 4000);
         else this.setVrStatus("");
 
+        // 2.0-second WebXR-safe calm cooldown after exiting video before showing & enabling options again
+        this.currentState = "cooldown";
+        await this.waitXrMs(2000);
+
+        if (this.mode !== "phase1" && this.roomLoaded) {
+          this.choicePanel.setAttribute("visible", "true");
+        }
         this.currentState = "idle";
         this.idleEnteredAt = performance.now();
       },
@@ -1751,6 +1772,25 @@
       },
 
       enterTheater: async function (choice) {
+        // Brief 0.45s highlight-confirmation beat on the chosen button so the user clearly sees confirmation
+        const chosenId = choice === "head" ? "btnHead" : "btnPaw";
+        const otherId = choice === "head" ? "btnPaw" : "btnHead";
+        const chosenEl = document.getElementById(chosenId);
+        const otherEl = document.getElementById(otherId);
+        if (otherEl && otherEl.components["vr-choice-button"]) {
+          otherEl.components["vr-choice-button"].setHoverState(false);
+        }
+        if (chosenEl && chosenEl.components["vr-choice-button"]) {
+          chosenEl.components["vr-choice-button"].setHoverState(true);
+          chosenEl.setAttribute("scale", "1.14 1.14 1.14");
+        }
+
+        await this.waitXrMs(450);
+
+        if (chosenEl && chosenEl.components["vr-choice-button"]) {
+          chosenEl.components["vr-choice-button"].setHoverState(false);
+        }
+
         // Keep the 4K 360° living room AND bare-hand tracking visible; smoothly dim room into warm cinema ambience!
         this.choicePanel.setAttribute("visible", "false");
 
@@ -1769,6 +1809,10 @@
         }
 
         const activeScreen = this.screens[choice];
+        const activeVid = this.videos[choice];
+        if (activeVid && activeVid.readyState >= 1) {
+          try { activeVid.currentTime = 0; } catch (_) {}
+        }
         this.screens.head.setAttribute("visible", choice === "head");
         this.screens.paw.setAttribute("visible", choice === "paw");
         this.applyCinemaBlend(0, activeScreen);
@@ -1839,6 +1883,16 @@
 
       tick: function (time, timeDelta) {
         this.monitorPlayback();
+
+        // 0. WebXR-safe delay timer (used for 2.0s post-video cooldown & 0.45s click confirmation beat)
+        if (this.xrWait) {
+          this.xrWait.elapsed += Math.min(timeDelta || 16, 60);
+          if (this.xrWait.elapsed >= this.xrWait.duration) {
+            const done = this.xrWait;
+            this.xrWait = null;
+            done.resolve();
+          }
+        }
 
         // 1. WebXR-safe smooth cinema blend (dimming 4K 360° room + fading floating window!)
         if (this.cinemaAnim) {
