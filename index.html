@@ -126,7 +126,7 @@
   <div class="xr-video-pool" aria-hidden="true">
     <video
       id="videoHead"
-      src="assets/dog_head_sbs.mp4?v=10"
+      src="assets/dog_head_new.mp4?v=12"
       preload="none"
       playsinline
       webkit-playsinline
@@ -134,7 +134,7 @@
     ></video>
     <video
       id="videoPaw"
-      src="assets/dog_paw_sbs.mp4?v=10"
+      src="assets/Dog_paw_new.mp4?v=12"
       preload="none"
       playsinline
       webkit-playsinline
@@ -229,7 +229,7 @@
             rotation="-3 0 0"
             width="7.68"
             height="4.32"
-            spatial-video-screen="src: #videoHead; featherX: 0; featherY: 0; sbs: true"
+            spatial-video-screen="src: #videoHead; featherX: 0; featherY: 0; sbs: false"
             visible="false"
           ></a-plane>
 
@@ -239,7 +239,7 @@
             rotation="-3 0 0"
             width="7.68"
             height="4.32"
-            spatial-video-screen="src: #videoPaw; featherX: 0; featherY: 0; sbs: true"
+            spatial-video-screen="src: #videoPaw; featherX: 0; featherY: 0; sbs: false"
             visible="false"
           ></a-plane>
 
@@ -1379,9 +1379,10 @@
         if (!v || this.videoReady[key] || this.videoLoading[key]) return;
         this.videoLoading[key] = true;
         const url = v.getAttribute("src");
-        const CACHE_NAME = "vr-dog-media-v10";
+        const CACHE_NAME = "vr-dog-media-v12";
         if ("caches" in window) {
           caches.delete("vr-dog-media-v7").catch(() => {});
+          caches.delete("vr-dog-media-v10").catch(() => {});
         }
         try {
           let blob = null;
