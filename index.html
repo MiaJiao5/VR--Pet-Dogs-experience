@@ -91,8 +91,9 @@
       opacity: 1;
     }
 
-    /* Keep videos rendered (NEVER display:none) so Meta Quest Browser / Chromium
-       always decodes video frames for WebGL THREE.VideoTexture in immersive WebXR! */
+    /* Dual-purpose video container:
+       - Idle / VR mode: tiny rendered off-screen pool (NEVER display:none) for WebXR VideoTexture decoding
+       - Desktop / Mobile 2D playback (.flat-active): crisp native full-viewport player with soft radial vignette! */
     .xr-video-pool {
       position: fixed;
       left: 0;
@@ -103,11 +104,81 @@
       pointer-events: none;
       overflow: hidden;
       z-index: -1;
+      background: #100d0a;
     }
 
     .xr-video-pool video {
       width: 2px;
       height: 2px;
+    }
+
+    .xr-video-pool.flat-active {
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 950;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: auto;
+      background: transparent;
+      transition: opacity 0.48s ease;
+    }
+
+    .xr-video-pool.flat-active.flat-visible {
+      opacity: 1;
+    }
+
+    .xr-video-pool.flat-active::after {
+      display: none;
+    }
+
+    .xr-video-pool.flat-active video {
+      position: absolute;
+      width: 2px;
+      height: 2px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .xr-video-pool.flat-active video.active-video {
+      position: relative;
+      width: 96vw;
+      height: 94vh;
+      object-fit: cover;
+      opacity: 1;
+      -webkit-mask-image:
+        linear-gradient(to right, transparent 0%, black 7%, black 93%, transparent 100%),
+        linear-gradient(to bottom, transparent 0%, black 8%, black 92%, transparent 100%);
+      -webkit-mask-composite: source-in;
+      mask-image:
+        linear-gradient(to right, transparent 0%, black 7%, black 93%, transparent 100%),
+        linear-gradient(to bottom, transparent 0%, black 8%, black 92%, transparent 100%);
+      mask-composite: intersect;
+    }
+
+    /* Portrait mobile phones: keep full 16:9 dog & hand uncropped over dimmed 360° living room */
+    @media (max-aspect-ratio: 4/3) {
+      .xr-video-pool.flat-active video.active-video {
+        width: 100vw;
+        height: auto;
+        max-height: 92vh;
+        object-fit: contain;
+        -webkit-mask-image:
+          linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%),
+          linear-gradient(to bottom, transparent 0%, black 9%, black 91%, transparent 100%);
+        -webkit-mask-composite: source-in;
+        mask-image:
+          linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%),
+          linear-gradient(to bottom, transparent 0%, black 9%, black 91%, transparent 100%);
+        mask-composite: intersect;
+      }
+    }
+
+    body.flat-video-playing #enterVrBtn {
+      opacity: 0;
+      pointer-events: none;
     }
   </style>
 </head>
@@ -119,11 +190,11 @@
   <div id="toast" role="status" aria-live="polite"></div>
 
   <!--
-    Videos start with preload="none" so the 4K 360° living room renders first without
-    competing with 10 MB of video downloads; once the 4K room is ready, both videos
-    silently buffer in background. Kept rendered (not display:none) for Quest WebXR decoding.
+    Dual-Channel Video Container:
+    - In VR mode: stays as a tiny rendered DOM pool feeding THREE.VideoTexture
+    - In Desktop/Mobile 2D mode: smoothly expands to native full-screen with soft radial vignette!
   -->
-  <div class="xr-video-pool" aria-hidden="true">
+  <div id="flatVideoStage" class="xr-video-pool" aria-hidden="true">
     <video
       id="videoHead"
       src="assets/dog_head_new.mp4?v=12"
@@ -209,35 +280,35 @@
     </a-entity>
 
     <!-- ===================================================================== -->
-    <!-- STAGE 2: WORLD-SPACE 72° GOLDEN-FOV SPATIAL CINEMA WINDOW             -->
-    <!-- Floats comfortably at 1.42m in front of the viewer (NOT head-locked!) -->
-    <!-- while the 4K 360° living room dims softly into warm cinema ambience.  -->
+    <!-- STAGE 2 (VR CHANNEL): BORDERLESS VISION-PRO FEATHERED VIDEO + B+C     -->
+    <!-- Sized to 85°×55° so 100% of Golden Retriever & hand stay uncropped    -->
+    <!-- inside Quest 3S lenses; soft elastic gaze-follow (B) + vignette (C)!  -->
     <!-- ===================================================================== -->
     <a-entity id="videoTheaterStage" position="0 1.48 0" visible="false">
       <a-plane
         id="headVideoScreen"
-        position="0 -0.04 -1.32"
-        rotation="-3 0 0"
-        width="2.92"
-        height="1.64"
-        spatial-video-screen="src: #videoHead; cornerRadius: 0.040; sbs: false"
+        position="0 -0.03 -1.48"
+        rotation="0 0 0"
+        width="3.45"
+        height="1.94"
+        spatial-video-screen="src: #videoHead; featherX: 0.13; featherY: 0.13; sbs: false"
         visible="false"
       ></a-plane>
 
       <a-plane
         id="pawVideoScreen"
-        position="0 -0.04 -1.32"
-        rotation="-3 0 0"
-        width="2.92"
-        height="1.64"
-        spatial-video-screen="src: #videoPaw; cornerRadius: 0.040; sbs: false"
+        position="0 -0.03 -1.48"
+        rotation="0 0 0"
+        width="3.45"
+        height="1.94"
+        spatial-video-screen="src: #videoPaw; featherX: 0.13; featherY: 0.13; sbs: false"
         visible="false"
       ></a-plane>
 
-      <!-- In-VR status pill shown below the spatial window while buffering / retrying -->
+      <!-- In-VR status pill shown below the feathered video while buffering / retrying -->
       <a-plane
         id="theaterStatusBanner"
-        position="0 -0.96 -1.30"
+        position="0 -0.92 -1.48"
         width="0.68"
         height="0.11"
         visible="false"
@@ -246,7 +317,7 @@
     </a-entity>
 
     <!-- ===================================================================== -->
-    <!-- CAMERA RIG + FADE SHELL + PURE BARE-HAND TRACKING                     -->
+    <!-- CAMERA RIG + COMFORT VIGNETTE + FADE SHELL + LOCAL 3D BARE HANDS      -->
     <!-- ===================================================================== -->
     <a-entity id="rig" position="0 0 0">
       <a-camera
@@ -256,6 +327,16 @@
         look-controls="magicWindowTrackingEnabled: true"
         wasd-controls="enabled: false"
       >
+        <!-- Method C: Zero-lag head-mounted Comfort Vignette (softly narrows periphery when turning head in VR!) -->
+        <a-plane
+          id="vrComfortVignette"
+          position="0 0 -0.32"
+          width="1.15"
+          height="1.15"
+          visible="false"
+          vr-comfort-vignette
+        ></a-plane>
+
         <!-- VR-safe fade shell driven by WebXR tick() -->
         <a-sphere
           id="vrFadeSphere"
@@ -535,10 +616,72 @@
      * - Explicitly drives VideoTexture.needsUpdate in tick() because Quest Browser / Chromium
      *   pauses or throttles HTMLVideoElement.requestVideoFrameCallback during immersive WebXR!
      */
+    /**
+     * Method C: Head-Mounted Dynamic VR Comfort Vignette
+     * Softly darkens the outer lens periphery whenever the viewer turns >8° away from the video,
+     * hiding the outside room with zero motion sickness while Method B gently glides video back.
+     */
+    AFRAME.registerComponent("vr-comfort-vignette", {
+      init: function () {
+        this.vigMat = new THREE.ShaderMaterial({
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          uniforms: {
+            uStrength: { value: 0.0 },
+            uInnerR: { value: 0.62 },
+            uOuterR: { value: 0.98 }
+          },
+          vertexShader: `
+            varying vec2 vUv;
+            void main() {
+              vUv = uv;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform float uStrength;
+            uniform float uInnerR;
+            uniform float uOuterR;
+            varying vec2 vUv;
+            void main() {
+              float dist = length(vUv - 0.5) * 2.0;
+              float vig = smoothstep(uInnerR, uOuterR, dist) * uStrength;
+              if (vig < 0.002) discard;
+              gl_FragColor = vec4(0.055, 0.043, 0.032, vig);
+            }
+          `
+        });
+
+        const setup = () => {
+          const mesh = this.el.getObject3D("mesh");
+          if (!mesh) return;
+          mesh.material = this.vigMat;
+          mesh.renderOrder = 950;
+        };
+        if (this.el.hasLoaded) setup();
+        else this.el.addEventListener("loaded", setup, { once: true });
+      },
+      setVignette: function (strength, innerR, outerR) {
+        if (!this.vigMat) return;
+        this.vigMat.uniforms.uStrength.value = strength;
+        if (innerR !== undefined) this.vigMat.uniforms.uInnerR.value = innerR;
+        if (outerR !== undefined) this.vigMat.uniforms.uOuterR.value = outerR;
+      }
+    });
+
+    /**
+     * VR Channel Borderless Apple-Vision-Pro Soft-Feathered Video Screen Shader:
+     * - ZERO rectangular borders or hard lines: wide super-elliptical feather dissolves organically
+     *   into the deep warm living-room atmosphere!
+     * - Drives VideoTexture.needsUpdate strictly at decoded video frame cadence (24fps)
+     */
     AFRAME.registerComponent("spatial-video-screen", {
       schema: {
         src: { type: "selector" },
-        cornerRadius: { type: "number", default: 0.045 },
+        featherX: { type: "number", default: 0.16 },
+        featherY: { type: "number", default: 0.16 },
         sbs: { type: "boolean", default: false }
       },
       init: function () {
@@ -574,8 +717,8 @@
               uniforms: {
                 uMap: { value: tex },
                 uOpacity: { value: 0.0 },
-                uAspect: { value: 16.0 / 9.0 },
-                uCornerRadius: { value: this.data.cornerRadius },
+                uFeatherX: { value: this.data.featherX },
+                uFeatherY: { value: this.data.featherY },
                 uOffsetX: { value: uOffset },
                 uScaleX: { value: uScale }
               },
@@ -589,8 +732,8 @@
               fragmentShader: `
                 uniform sampler2D uMap;
                 uniform float uOpacity;
-                uniform float uAspect;
-                uniform float uCornerRadius;
+                uniform float uFeatherX;
+                uniform float uFeatherY;
                 uniform float uOffsetX;
                 uniform float uScaleX;
                 varying vec2 vUv;
@@ -598,17 +741,14 @@
                   vec2 sampleUv = vec2(vUv.x * uScaleX + uOffsetX, vUv.y);
                   vec3 col = texture2D(uMap, sampleUv).rgb;
 
-                  // Apple Vision Pro style crisp rounded-rectangle spatial window + subtle warm rim
-                  vec2 halfSize = vec2(0.5 * uAspect, 0.5);
-                  vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
-                  vec2 q = abs(p) - (halfSize - vec2(uCornerRadius));
-                  float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uCornerRadius;
+                  // Wide Vision-Pro-style borderless super-elliptical soft feather (ZERO hard box!)
+                  vec2 d = abs(vUv - 0.5) * 2.0;
+                  float fx = 1.0 - smoothstep(1.0 - uFeatherX * 2.0, 1.0, d.x);
+                  float fy = 1.0 - smoothstep(1.0 - uFeatherY * 2.0, 1.0, d.y);
+                  float rCorner = pow(pow(d.x, 4.0) + pow(d.y, 4.0), 0.25);
+                  float fc = 1.0 - smoothstep(0.82, 1.02, rCorner);
 
-                  float mask = 1.0 - smoothstep(-0.006, 0.004, dist);
-                  float rim = smoothstep(-0.011, -0.002, dist) * (1.0 - smoothstep(-0.002, 0.004, dist));
-                  col = mix(col, vec3(1.0, 0.92, 0.80), rim * 0.28);
-
-                  float alpha = mask * uOpacity;
+                  float alpha = fx * fy * fc * uOpacity;
                   if (alpha < 0.002) discard;
                   gl_FragColor = vec4(col, alpha);
                 }
@@ -1226,6 +1366,7 @@
         const params = new URLSearchParams(window.location.search);
         this.mode = params.get("mode") || "phase2";
         this.gazeEnabled = params.get("gaze") === "1";
+        this.forceVrPreview = params.get("preview") === "vr";
         this.participantId = params.get("pid") || ("P_" + Math.random().toString(36).slice(2, 6).toUpperCase());
 
         this.sceneEl = this.el;
@@ -1253,6 +1394,13 @@
           const fm = this.vrFadeSphere.getObject3D("mesh");
           if (fm) fm.renderOrder = 1000;
         });
+        this.vrComfortVignette = document.getElementById("vrComfortVignette");
+        this.flatVideoStage = document.getElementById("flatVideoStage");
+        this.playingMode = null; // "flat" (Desktop/Mobile 2D) | "vr" (Meta Quest 3S B+C)
+        this.theaterYaw = 0;
+        this.theaterPitch = 0;
+        this.vignetteTurnFactor = 0;
+        this.cinemaBlendT = 0;
         this.handMeshLeft = document.getElementById("handMeshLeft");
         this.handMeshRight = document.getElementById("handMeshRight");
         this.mainCamera = document.getElementById("mainCamera");
@@ -1649,17 +1797,26 @@
       },
 
       applyCinemaBlend: function (t, screenEl) {
-        // t = 0: bright 4K 360° room (1.0), hidden window (0.0)
-        // t = 1: cozy warm-dimmed 4K 360° room (0.26), crisp full-opacity floating cinema window (1.0)
+        this.cinemaBlendT = t;
+        // t = 0: bright 4K 360° room (1.0), hidden video (0.0), no vignette
+        // t = 1: softly dimmed original 4K 360° room (0.24 warm cinema ambient), crisp feathered video (1.0)
         const roomComp = this.room360Sphere && this.room360Sphere.components && this.room360Sphere.components["pure-360-sphere"];
         if (roomComp && roomComp.setBrightness) {
-          roomComp.setBrightness(1.0 - 0.74 * t);
+          roomComp.setBrightness(1.0 - 0.76 * t);
         }
         if (screenEl) {
           const sComp = screenEl.components && screenEl.components["spatial-video-screen"];
           if (sComp && sComp.setOpacity) sComp.setOpacity(t);
-          const sc = 0.94 + 0.06 * t;
+          const sc = 0.96 + 0.04 * t;
           screenEl.object3D.scale.set(sc, sc, 1);
+        }
+        const vigComp = this.vrComfortVignette && this.vrComfortVignette.components && this.vrComfortVignette.components["vr-comfort-vignette"];
+        if (vigComp && vigComp.setVignette) {
+          const turn = this.vignetteTurnFactor || 0;
+          const strength = (0.20 + 0.76 * turn) * t;
+          const innerR = 0.68 - 0.40 * turn;
+          const outerR = 1.00 - 0.42 * turn;
+          vigComp.setVignette(strength, innerR, outerR);
         }
       },
 
@@ -1677,19 +1834,44 @@
       returnToIdleRoom: async function (reasonMsg) {
         if (this.currentState !== "playing") return;
         this.currentState = "transition";
-        this.debugLog(`RETURN idle ${reasonMsg ? "(" + reasonMsg + ")" : ""}`);
+        this.debugLog(`RETURN idle (${this.playingMode}) ${reasonMsg ? "(" + reasonMsg + ")" : ""}`);
 
-        const prevScreen = this.activeChoice ? this.screens[this.activeChoice] : null;
-        await this.animateCinemaBlend(1, 0, 400, prevScreen);
+        const prevMode = this.playingMode;
+        const prevChoice = this.activeChoice;
 
-        Object.values(this.videos).forEach((v) => {
-          try { v.pause(); } catch (_) {}
-          try { v.currentTime = 0; } catch (_) {}
-        });
+        if (prevMode === "flat") {
+          // Channel 1 (Desktop/Mobile 2D): smoothly fade out full-screen video & brighten original 4K 360° room
+          if (this.flatVideoStage) {
+            this.flatVideoStage.classList.remove("flat-visible");
+          }
+          await this.animateCinemaBlend(1, 0, 480, null);
+          document.body.classList.remove("flat-video-playing");
+          Object.values(this.videos).forEach((v) => {
+            v.classList.remove("active-video");
+            try { v.pause(); } catch (_) {}
+            try { v.currentTime = 0; } catch (_) {}
+          });
+          if (this.flatVideoStage) {
+            this.flatVideoStage.classList.remove("flat-active");
+          }
+        } else {
+          // Channel 2 (VR B+C): smoothly dissolve feathered video & Comfort Vignette back into bright 4K 360° room
+          const prevScreen = prevChoice ? this.screens[prevChoice] : null;
+          await this.animateCinemaBlend(1, 0, 520, prevScreen);
+
+          Object.values(this.videos).forEach((v) => {
+            try { v.pause(); } catch (_) {}
+            try { v.currentTime = 0; } catch (_) {}
+          });
+          this.screens.head.setAttribute("visible", "false");
+          this.screens.paw.setAttribute("visible", "false");
+          this.videoTheaterStage.setAttribute("visible", "false");
+          if (this.vrComfortVignette) this.vrComfortVignette.setAttribute("visible", "false");
+          this.vignetteTurnFactor = 0;
+        }
+
         this.activeChoice = null;
-        this.screens.head.setAttribute("visible", "false");
-        this.screens.paw.setAttribute("visible", "false");
-        this.videoTheaterStage.setAttribute("visible", "false");
+        this.playingMode = null;
 
         if (this.handMeshLeft) this.handMeshLeft.setAttribute("visible", "true");
         if (this.handMeshRight) this.handMeshRight.setAttribute("visible", "true");
@@ -1791,37 +1973,71 @@
           chosenEl.components["vr-choice-button"].setHoverState(false);
         }
 
-        // Keep the 4K 360° living room AND bare-hand tracking visible; smoothly dim room into warm cinema ambience!
+        // Keep the 4K 360° living room AND bare-hand tracking visible; route by device channel!
         this.choicePanel.setAttribute("visible", "false");
 
-        // World-space placement straight in front of viewer's current eye position & yaw (NOT head-locked!)
-        if (this.isRealXr()) {
-          this.mainCamera.object3D.getWorldPosition(this.tmpCamPos);
-          this.mainCamera.object3D.getWorldQuaternion(this.tmpQuat);
-          this.tmpEuler.setFromQuaternion(this.tmpQuat, "YXZ");
-          this.videoTheaterStage.object3D.position.copy(this.tmpCamPos);
-          this.videoTheaterStage.object3D.rotation.set(0, this.tmpEuler.y, 0);
-        } else {
-          this.videoTheaterStage.object3D.position.set(0, 1.48, 0);
-          this.videoTheaterStage.object3D.rotation.set(0, 0, 0);
-          this.centerDesktopCamera((-3 * Math.PI) / 180);
-          this.mainCamera.setAttribute("look-controls", "enabled: true");
-        }
-
-        const activeScreen = this.screens[choice];
         const activeVid = this.videos[choice];
         if (activeVid && activeVid.readyState >= 1) {
           try { activeVid.currentTime = 0; } catch (_) {}
         }
-        this.screens.head.setAttribute("visible", choice === "head");
-        this.screens.paw.setAttribute("visible", choice === "paw");
-        this.applyCinemaBlend(0, activeScreen);
-        this.videoTheaterStage.setAttribute("visible", "true");
 
-        this.playStartedAt = performance.now();
-        this.lastRetryAt = performance.now();
-        this.currentState = "playing";
-        await this.animateCinemaBlend(0, 1, 420, activeScreen);
+        if (this.isRealXr() || this.forceVrPreview) {
+          // =================================================================
+          // CHANNEL 2: META QUEST 3S VR MODE (Borderless Feather + B + C!)
+          // =================================================================
+          this.playingMode = "vr";
+          if (this.isRealXr()) {
+            this.mainCamera.object3D.getWorldPosition(this.tmpCamPos);
+            this.mainCamera.object3D.getWorldQuaternion(this.tmpQuat);
+            this.tmpEuler.setFromQuaternion(this.tmpQuat, "YXZ");
+            this.theaterYaw = this.tmpEuler.y;
+            this.theaterPitch = Math.max(-0.26, Math.min(0.16, this.tmpEuler.x));
+            this.videoTheaterStage.object3D.position.copy(this.tmpCamPos);
+            this.videoTheaterStage.object3D.rotation.order = "YXZ";
+            this.videoTheaterStage.object3D.rotation.set(this.theaterPitch, this.theaterYaw, 0);
+          } else {
+            this.theaterYaw = 0;
+            this.theaterPitch = 0;
+            this.videoTheaterStage.object3D.position.set(0, 1.48, 0);
+            this.videoTheaterStage.object3D.rotation.set(0, 0, 0);
+            this.centerDesktopCamera(0);
+          }
+          this.vignetteTurnFactor = 0;
+
+          const activeScreen = this.screens[choice];
+          this.screens.head.setAttribute("visible", choice === "head");
+          this.screens.paw.setAttribute("visible", choice === "paw");
+          if (this.vrComfortVignette) this.vrComfortVignette.setAttribute("visible", "true");
+          this.applyCinemaBlend(0, activeScreen);
+          this.videoTheaterStage.setAttribute("visible", "true");
+
+          this.playStartedAt = performance.now();
+          this.lastRetryAt = performance.now();
+          this.currentState = "playing";
+          await this.animateCinemaBlend(0, 1, 550, activeScreen);
+        } else {
+          // =================================================================
+          // CHANNEL 1: DESKTOP / MOBILE 2D FULL-SCREEN + DIMMED 4K 360° ROOM
+          // =================================================================
+          this.playingMode = "flat";
+          this.mainCamera.setAttribute("look-controls", "enabled: false");
+
+          Object.entries(this.videos).forEach(([k, v]) => {
+            v.classList.toggle("active-video", k === choice);
+          });
+          document.body.classList.add("flat-video-playing");
+          if (this.flatVideoStage) {
+            this.flatVideoStage.classList.add("flat-active");
+            // Force reflow so opacity CSS transition triggers cleanly
+            void this.flatVideoStage.offsetWidth;
+            this.flatVideoStage.classList.add("flat-visible");
+          }
+
+          this.playStartedAt = performance.now();
+          this.lastRetryAt = performance.now();
+          this.currentState = "playing";
+          await this.animateCinemaBlend(0, 1, 480, null);
+        }
       },
 
       /**
@@ -1925,12 +2141,64 @@
           }
         }
 
-        // 2. Keep 360° sphere & bare-hand buttons aligned to the user's REAL head height/position in Quest 3
+        // 2. Keep 360° sphere, bare-hand buttons, AND VR B+C gaze-follow/vignette synced in Quest 3S
         if (this.isRealXr()) {
+          const dt = Math.min((timeDelta || 16) / 1000, 0.06);
           this.mainCamera.object3D.getWorldPosition(this.tmpCamPos);
           this.room360Sphere.object3D.position.copy(this.tmpCamPos);
+
           if (this.currentState === "idle") {
             this.choiceAnchor.object3D.position.lerp(this.tmpCamPos, 0.15);
+          } else if (this.currentState === "playing" && this.playingMode === "vr") {
+            // Smoothly follow head position (comfort when leaning slightly)
+            this.videoTheaterStage.object3D.position.lerp(this.tmpCamPos, 0.18);
+
+            // Compute angular offset between headset gaze and current video stage center
+            this.mainCamera.object3D.getWorldQuaternion(this.tmpQuat);
+            this.tmpEuler.setFromQuaternion(this.tmpQuat, "YXZ");
+            const camYaw = this.tmpEuler.y;
+            const camPitch = Math.max(-0.32, Math.min(0.22, this.tmpEuler.x));
+
+            let yawDiff = camYaw - this.theaterYaw;
+            while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+            while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+            const pitchDiff = camPitch - this.theaterPitch;
+
+            const angErr = Math.hypot(yawDiff, pitchDiff);
+            const deadzoneRad = (8 * Math.PI) / 180; // ±8° rock-steady zone (zero nausea!)
+
+            // Method B: Soft elastic gaze-follow only when viewer turns past ±8°
+            if (angErr > deadzoneRad) {
+              const followFactor = 1 - Math.exp(-3.4 * dt);
+              if (Math.abs(yawDiff) > deadzoneRad * 0.85) {
+                const targetYaw = camYaw - Math.sign(yawDiff) * deadzoneRad * 0.85;
+                let stepY = targetYaw - this.theaterYaw;
+                while (stepY > Math.PI) stepY -= Math.PI * 2;
+                while (stepY < -Math.PI) stepY += Math.PI * 2;
+                this.theaterYaw += stepY * followFactor;
+              }
+              if (Math.abs(pitchDiff) > deadzoneRad * 0.85) {
+                const targetPitch = camPitch - Math.sign(pitchDiff) * deadzoneRad * 0.85;
+                this.theaterPitch += (targetPitch - this.theaterPitch) * followFactor;
+              }
+              this.videoTheaterStage.object3D.rotation.order = "YXZ";
+              this.videoTheaterStage.object3D.rotation.set(this.theaterPitch, this.theaterYaw, 0);
+            }
+
+            // Method C: Dynamic Comfort Vignette tightens smoothly as viewer turns past 8°
+            const maxTurnRad = (24 * Math.PI) / 180;
+            const targetTurn = Math.max(0, Math.min(1, (angErr - deadzoneRad) / maxTurnRad));
+            const vigRate = targetTurn > this.vignetteTurnFactor ? 7.5 : 4.2;
+            this.vignetteTurnFactor += (targetTurn - this.vignetteTurnFactor) * (1 - Math.exp(-vigRate * dt));
+
+            const vigComp = this.vrComfortVignette && this.vrComfortVignette.components && this.vrComfortVignette.components["vr-comfort-vignette"];
+            if (vigComp && vigComp.setVignette) {
+              const t = this.cinemaBlendT;
+              const strength = (0.20 + 0.76 * this.vignetteTurnFactor) * t;
+              const innerR = 0.68 - 0.40 * this.vignetteTurnFactor;
+              const outerR = 1.00 - 0.42 * this.vignetteTurnFactor;
+              vigComp.setVignette(strength, innerR, outerR);
+            }
           }
         }
 
