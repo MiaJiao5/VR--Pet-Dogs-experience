@@ -197,7 +197,7 @@
   <div id="flatVideoStage" class="xr-video-pool" aria-hidden="true">
     <video
       id="videoHead"
-      src="assets/pano_head.mp4?v=18"
+      src="assets/pano_head.mp4?v=20"
       preload="none"
       playsinline
       webkit-playsinline
@@ -205,7 +205,7 @@
     ></video>
     <video
       id="videoPaw"
-      src="assets/pano_head.mp4?v=18"
+      src="assets/pano_paw.mp4?v=20"
       preload="none"
       playsinline
       webkit-playsinline
@@ -528,7 +528,7 @@
             }
           };
 
-          this.bindVideoSource = (videoEl) => {
+          this.bindVideoSource = (videoEl, gainArr) => {
             if (!this.sphereMat || !videoEl) return;
             const id = videoEl.id || "vid";
             if (!this.vidTextures[id]) {
@@ -543,6 +543,9 @@
             this.lastVidFrameKey = -1;
             if (videoEl.readyState >= 2) this.activeVidTex.needsUpdate = true;
             this.sphereMat.uniforms.uVidMap.value = this.activeVidTex;
+            if (gainArr && gainArr.length === 3) {
+              this.sphereMat.uniforms.uVidGain.value.set(gainArr[0], gainArr[1], gainArr[2]);
+            }
           };
 
           this.setVideoMix = (val) => {
@@ -1200,6 +1203,65 @@
             this.rayVisuals.push({ rayLine, hitDot, tipDot });
           }
 
+          // Bulletproof WebXR-native 25-joint articulated 3D hand fallback (guarantees BOTH left & right
+          // hands ALWAYS render in Meta Quest 3S even when A-Frame's fillPoses drops one occluded finger!)
+          const HAND_BONES = [
+            ["wrist", "thumb-metacarpal"], ["thumb-metacarpal", "thumb-phalanx-proximal"],
+            ["thumb-phalanx-proximal", "thumb-phalanx-distal"], ["thumb-phalanx-distal", "thumb-tip"],
+            ["wrist", "index-finger-metacarpal"], ["index-finger-metacarpal", "index-finger-phalanx-proximal"],
+            ["index-finger-phalanx-proximal", "index-finger-phalanx-intermediate"],
+            ["index-finger-phalanx-intermediate", "index-finger-phalanx-distal"], ["index-finger-phalanx-distal", "index-finger-tip"],
+            ["wrist", "middle-finger-metacarpal"], ["middle-finger-metacarpal", "middle-finger-phalanx-proximal"],
+            ["middle-finger-phalanx-proximal", "middle-finger-phalanx-intermediate"],
+            ["middle-finger-phalanx-intermediate", "middle-finger-phalanx-distal"], ["middle-finger-phalanx-distal", "middle-finger-tip"],
+            ["wrist", "ring-finger-metacarpal"], ["ring-finger-metacarpal", "ring-finger-phalanx-proximal"],
+            ["ring-finger-phalanx-proximal", "ring-finger-phalanx-intermediate"],
+            ["ring-finger-phalanx-intermediate", "ring-finger-phalanx-distal"], ["ring-finger-phalanx-distal", "ring-finger-tip"],
+            ["wrist", "pinky-finger-metacarpal"], ["pinky-finger-metacarpal", "pinky-finger-phalanx-proximal"],
+            ["pinky-finger-phalanx-proximal", "pinky-finger-phalanx-intermediate"],
+            ["pinky-finger-phalanx-intermediate", "pinky-finger-phalanx-distal"], ["pinky-finger-phalanx-distal", "pinky-finger-tip"],
+            ["index-finger-phalanx-proximal", "middle-finger-phalanx-proximal"],
+            ["middle-finger-phalanx-proximal", "ring-finger-phalanx-proximal"],
+            ["ring-finger-phalanx-proximal", "pinky-finger-phalanx-proximal"]
+          ];
+          const HAND_JOINTS = [
+            "wrist", "thumb-metacarpal", "thumb-phalanx-proximal", "thumb-phalanx-distal", "thumb-tip",
+            "index-finger-metacarpal", "index-finger-phalanx-proximal", "index-finger-phalanx-intermediate", "index-finger-phalanx-distal", "index-finger-tip",
+            "middle-finger-metacarpal", "middle-finger-phalanx-proximal", "middle-finger-phalanx-intermediate", "middle-finger-phalanx-distal", "middle-finger-tip",
+            "ring-finger-metacarpal", "ring-finger-phalanx-proximal", "ring-finger-phalanx-intermediate", "ring-finger-phalanx-distal", "ring-finger-tip",
+            "pinky-finger-metacarpal", "pinky-finger-phalanx-proximal", "pinky-finger-phalanx-intermediate", "pinky-finger-phalanx-distal", "pinky-finger-tip"
+          ];
+          this.HAND_JOINTS = HAND_JOINTS;
+          this.HAND_BONES = HAND_BONES;
+          this.fallbackHands = {};
+          const jointGeo = new THREE.SphereGeometry(1, 10, 10);
+          const boneGeo = new THREE.CylinderGeometry(0.0075, 0.0085, 1, 8);
+          const skinMat = new THREE.MeshBasicMaterial({ color: 0xf0d5be, transparent: true, opacity: 0.88 });
+          const boneMat = new THREE.MeshBasicMaterial({ color: 0xe6c3a5, transparent: true, opacity: 0.82 });
+
+          ["left", "right"].forEach((handedness) => {
+            const grp = new THREE.Group();
+            grp.visible = false;
+            const joints = {};
+            HAND_JOINTS.forEach((jn) => {
+              const m = new THREE.Mesh(jointGeo, skinMat);
+              m.visible = false;
+              grp.add(m);
+              joints[jn] = m;
+            });
+            const bones = HAND_BONES.map(([a, b]) => {
+              const m = new THREE.Mesh(boneGeo, boneMat);
+              m.visible = false;
+              grp.add(m);
+              return { mesh: m, a, b };
+            });
+            sceneEl.object3D.add(grp);
+            this.fallbackHands[handedness] = { grp, joints, bones };
+          });
+          this.upVec = new THREE.Vector3(0, 1, 0);
+          this.boneDir = new THREE.Vector3();
+          this.boneMid = new THREE.Vector3();
+
           renderer.xr.addEventListener("sessionstart", () => {
             this.ensureSessionBound(renderer.xr.getSession());
           });
@@ -1222,6 +1284,9 @@
             hitDot.visible = false;
             tipDot.visible = false;
           });
+          if (this.fallbackHands) {
+            Object.values(this.fallbackHands).forEach((fh) => { fh.grp.visible = false; });
+          }
           return;
         }
 
@@ -1232,6 +1297,75 @@
 
         // Guarantee selectstart/select listeners are ALWAYS bound to the live XRSession
         this.ensureSessionBound(session);
+
+        const activeSources = Array.from(session.inputSources || []);
+
+        // Always update bulletproof WebXR-native fallback 3D hands (BOTH left & right!)
+        // Shows seamlessly ONLY if A-Frame's GLB hand mesh isn't currently visible for that hand!
+        if (this.fallbackHands && typeof frame.getJointPose === "function") {
+          const seenHandedness = new Set();
+          for (const src of activeSources) {
+            if (!src.hand) continue;
+            const side = src.handedness === "left" ? "left" : (src.handedness === "right" ? "right" : null);
+            if (!side || !this.fallbackHands[side]) continue;
+            seenHandedness.add(side);
+
+            const aframeId = side === "left" ? "handMeshLeft" : "handMeshRight";
+            const aframeEl = document.getElementById(aframeId);
+            const aframeComp = aframeEl && aframeEl.components && aframeEl.components["hand-tracking-controls"];
+            const glbVisible = !!(aframeComp && aframeComp.mesh && aframeComp.mesh.visible && aframeEl.object3D && aframeEl.object3D.visible);
+
+            const fh = this.fallbackHands[side];
+            if (glbVisible) {
+              fh.grp.visible = false;
+              continue;
+            }
+
+            let anyJoint = false;
+            const posMap = {};
+            for (const jn of this.HAND_JOINTS) {
+              const j = src.hand.get(jn);
+              const jp = j ? frame.getJointPose(j, refSpace) : null;
+              const jm = fh.joints[jn];
+              if (jp) {
+                anyJoint = true;
+                const p = jp.transform.position;
+                const rad = Math.max(0.006, Math.min(0.022, jp.radius || 0.009));
+                jm.position.set(p.x, p.y, p.z);
+                jm.scale.set(rad, rad, rad);
+                jm.visible = true;
+                posMap[jn] = jm.position;
+              } else {
+                jm.visible = false;
+              }
+            }
+            for (const b of fh.bones) {
+              const pa = posMap[b.a];
+              const pb = posMap[b.b];
+              if (pa && pb) {
+                this.boneDir.subVectors(pb, pa);
+                const len = this.boneDir.length();
+                if (len > 0.002) {
+                  this.boneMid.addVectors(pa, pb).multiplyScalar(0.5);
+                  b.mesh.position.copy(this.boneMid);
+                  b.mesh.scale.set(1, len, 1);
+                  b.mesh.quaternion.setFromUnitVectors(this.upVec, this.boneDir.normalize());
+                  b.mesh.visible = true;
+                } else {
+                  b.mesh.visible = false;
+                }
+              } else {
+                b.mesh.visible = false;
+              }
+            }
+            fh.grp.visible = anyJoint;
+          }
+          ["left", "right"].forEach((side) => {
+            if (!seenHandedness.has(side) && this.fallbackHands[side]) {
+              this.fallbackHands[side].grp.visible = false;
+            }
+          });
+        }
 
         const isChoiceVisible = this.isChoiceInteractive();
 
@@ -1276,7 +1410,6 @@
         const now = performance.now();
         const hoveredSet = new Set();
         const pokedNow = new Set();
-        const activeSources = Array.from(session.inputSources || []);
 
         this.rayVisuals.forEach(({ rayLine, hitDot, tipDot }) => {
           rayLine.visible = false;
@@ -1637,12 +1770,13 @@
         if (!v || this.videoReady[key] || this.videoLoading[key]) return;
         this.videoLoading[key] = true;
         const url = v.getAttribute("src");
-        const CACHE_NAME = "vr-dog-media-v18";
+        const CACHE_NAME = "vr-dog-media-v20";
         if ("caches" in window) {
           caches.delete("vr-dog-media-v7").catch(() => {});
           caches.delete("vr-dog-media-v10").catch(() => {});
           caches.delete("vr-dog-media-v12").catch(() => {});
           caches.delete("vr-dog-media-v16").catch(() => {});
+          caches.delete("vr-dog-media-v18").catch(() => {});
         }
         try {
           let blob = null;
@@ -2083,7 +2217,11 @@
           const roomComp = this.room360Sphere && this.room360Sphere.components && this.room360Sphere.components["pure-360-sphere"];
           if (roomComp && roomComp.bindVideoSource) {
             roomComp.setBrightness(1.0);
-            roomComp.bindVideoSource(activeVid);
+            const gainMap = {
+              head: [0.9936, 0.9825, 0.9868],
+              paw: [0.9979, 0.9870, 0.9891]
+            };
+            roomComp.bindVideoSource(activeVid, gainMap[choice]);
             roomComp.setVideoMix(0.0);
           }
 
