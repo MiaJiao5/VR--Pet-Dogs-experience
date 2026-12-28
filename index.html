@@ -205,7 +205,7 @@
     ></video>
     <video
       id="videoPaw"
-      src="assets/pano_paw.mp4?v=20"
+      src="assets/pano_paw.mp4?v=21"
       preload="none"
       playsinline
       webkit-playsinline
@@ -1770,13 +1770,14 @@
         if (!v || this.videoReady[key] || this.videoLoading[key]) return;
         this.videoLoading[key] = true;
         const url = v.getAttribute("src");
-        const CACHE_NAME = "vr-dog-media-v20";
+        const CACHE_NAME = "vr-dog-media-v21";
         if ("caches" in window) {
           caches.delete("vr-dog-media-v7").catch(() => {});
           caches.delete("vr-dog-media-v10").catch(() => {});
           caches.delete("vr-dog-media-v12").catch(() => {});
           caches.delete("vr-dog-media-v16").catch(() => {});
           caches.delete("vr-dog-media-v18").catch(() => {});
+          caches.delete("vr-dog-media-v20").catch(() => {});
         }
         try {
           let blob = null;
