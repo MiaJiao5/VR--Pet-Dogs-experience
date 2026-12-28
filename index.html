@@ -134,7 +134,7 @@
     ></video>
     <video
       id="videoPaw"
-      src="assets/Dog_paw_new.mp4?v=12"
+      src="assets/Dog-paw-new.mp4?v=13"
       preload="none"
       playsinline
       webkit-playsinline
@@ -209,7 +209,44 @@
     </a-entity>
 
     <!-- ===================================================================== -->
-    <!-- CAMERA RIG + HEAD-LOCKED FULL-FOV 3D VIDEO + FADE SHELL + BARE HANDS  -->
+    <!-- STAGE 2: WORLD-SPACE 72° GOLDEN-FOV SPATIAL CINEMA WINDOW             -->
+    <!-- Floats comfortably at 1.42m in front of the viewer (NOT head-locked!) -->
+    <!-- while the 4K 360° living room dims softly into warm cinema ambience.  -->
+    <!-- ===================================================================== -->
+    <a-entity id="videoTheaterStage" position="0 1.48 0" visible="false">
+      <a-plane
+        id="headVideoScreen"
+        position="0 -0.04 -1.32"
+        rotation="-3 0 0"
+        width="2.92"
+        height="1.64"
+        spatial-video-screen="src: #videoHead; cornerRadius: 0.040; sbs: false"
+        visible="false"
+      ></a-plane>
+
+      <a-plane
+        id="pawVideoScreen"
+        position="0 -0.04 -1.32"
+        rotation="-3 0 0"
+        width="2.92"
+        height="1.64"
+        spatial-video-screen="src: #videoPaw; cornerRadius: 0.040; sbs: false"
+        visible="false"
+      ></a-plane>
+
+      <!-- In-VR status pill shown below the spatial window while buffering / retrying -->
+      <a-plane
+        id="theaterStatusBanner"
+        position="0 -0.96 -1.30"
+        width="0.68"
+        height="0.11"
+        visible="false"
+        vr-status-banner
+      ></a-plane>
+    </a-entity>
+
+    <!-- ===================================================================== -->
+    <!-- CAMERA RIG + FADE SHELL + PURE BARE-HAND TRACKING                     -->
     <!-- ===================================================================== -->
     <a-entity id="rig" position="0 0 0">
       <a-camera
@@ -219,41 +256,6 @@
         look-controls="magicWindowTrackingEnabled: true"
         wasd-controls="enabled: false"
       >
-        <!-- STAGE 2: Head-locked full-FOV 3D SBS video (0-lag child of mainCamera,
-             placed slightly lower at y=-0.32m & tilted -8° so the viewer naturally looks
-             downward ("俯视") at the Golden Retriever with ZERO black borders in any direction!) -->
-        <a-entity id="videoTheaterStage" position="0 0 0" visible="false">
-          <a-plane
-            id="headVideoScreen"
-            position="0 -0.22 -1.65"
-            rotation="-3 0 0"
-            width="7.68"
-            height="4.32"
-            spatial-video-screen="src: #videoHead; featherX: 0; featherY: 0; sbs: false"
-            visible="false"
-          ></a-plane>
-
-          <a-plane
-            id="pawVideoScreen"
-            position="0 -0.22 -1.65"
-            rotation="-3 0 0"
-            width="7.68"
-            height="4.32"
-            spatial-video-screen="src: #videoPaw; featherX: 0; featherY: 0; sbs: false"
-            visible="false"
-          ></a-plane>
-
-          <!-- In-VR status pill shown over the video while buffering / retrying -->
-          <a-plane
-            id="theaterStatusBanner"
-            position="0 -0.28 -1.25"
-            width="0.82"
-            height="0.135"
-            visible="false"
-            vr-status-banner
-          ></a-plane>
-        </a-entity>
-
         <!-- VR-safe fade shell driven by WebXR tick() -->
         <a-sphere
           id="vrFadeSphere"
@@ -350,14 +352,15 @@
             loadedTex.magFilter = THREE.LinearFilter;
             loadedTex.needsUpdate = true;
 
-            mesh.material = new THREE.ShaderMaterial({
+            this.sphereMat = new THREE.ShaderMaterial({
               side: THREE.BackSide,
               depthWrite: false,
               uniforms: {
                 uMap: { value: loadedTex },
                 uZoomOut: { value: this.data.zoomOut },
                 uCosP: { value: Math.cos(pRad) },
-                uSinP: { value: Math.sin(pRad) }
+                uSinP: { value: Math.sin(pRad) },
+                uBrightness: { value: 1.0 }
               },
               vertexShader: `
                 varying vec3 vDir;
@@ -373,6 +376,7 @@
                 uniform float uZoomOut;
                 uniform float uCosP;
                 uniform float uSinP;
+                uniform float uBrightness;
                 varying vec3 vDir;
                 void main() {
                   vec3 d = normalize(vDir);
@@ -392,14 +396,24 @@
                   float lon = atan(p2.x, f2);
                   float lat = asin(clamp(p2.y, -1.0, 1.0));
                   vec2 uv = vec2(0.5 + lon / TWO_PI, 0.5 + lat / PI);
-                  gl_FragColor = vec4(texture2D(uMap, uv).rgb, 1.0);
+                  vec3 rgb = texture2D(uMap, uv).rgb;
+                  // Gentle warm cinema ambience tint when dimmed during video playback
+                  vec3 warmTint = mix(vec3(0.95, 0.87, 0.78), vec3(1.0), clamp(uBrightness, 0.0, 1.0));
+                  gl_FragColor = vec4(rgb * uBrightness * warmTint, 1.0);
                 }
               `
             });
+            mesh.material = this.sphereMat;
 
             if (statusEl) statusEl.classList.add("done");
             window.__vrRoomReady = true;
             window.dispatchEvent(new CustomEvent("room-ready"));
+          };
+
+          this.setBrightness = (val) => {
+            if (this.sphereMat && this.sphereMat.uniforms && this.sphereMat.uniforms.uBrightness) {
+              this.sphereMat.uniforms.uBrightness.value = val;
+            }
           };
 
           const img = new Image();
@@ -524,15 +538,21 @@
     AFRAME.registerComponent("spatial-video-screen", {
       schema: {
         src: { type: "selector" },
-        featherX: { type: "number", default: 0.04 },
-        featherY: { type: "number", default: 0.04 },
-        sbs: { type: "boolean", default: true }
+        cornerRadius: { type: "number", default: 0.045 },
+        sbs: { type: "boolean", default: false }
       },
       init: function () {
         const params = new URLSearchParams(window.location.search);
         const isSbs = params.get("stereo") === "2d" ? false : this.data.sbs;
         this.videoTex = null;
         this.videoEl = null;
+        this.screenMats = [];
+
+        this.setOpacity = (val) => {
+          this.screenMats.forEach((m) => {
+            if (m && m.uniforms && m.uniforms.uOpacity) m.uniforms.uOpacity.value = val;
+          });
+        };
 
         const setup = () => {
           const mesh = this.el.getObject3D("mesh");
@@ -546,16 +566,16 @@
           tex.magFilter = THREE.LinearFilter;
           this.videoTex = tex;
 
-          const useFeather = this.data.featherX > 0.0001 || this.data.featherY > 0.0001;
-          const makeMat = (uOffset, uScale) =>
-            new THREE.ShaderMaterial({
-              transparent: useFeather,
+          const makeMat = (uOffset, uScale) => {
+            const mat = new THREE.ShaderMaterial({
+              transparent: true,
               depthWrite: false,
               side: THREE.DoubleSide,
               uniforms: {
                 uMap: { value: tex },
-                uFeatherX: { value: this.data.featherX },
-                uFeatherY: { value: this.data.featherY },
+                uOpacity: { value: 0.0 },
+                uAspect: { value: 16.0 / 9.0 },
+                uCornerRadius: { value: this.data.cornerRadius },
                 uOffsetX: { value: uOffset },
                 uScaleX: { value: uScale }
               },
@@ -568,23 +588,35 @@
               `,
               fragmentShader: `
                 uniform sampler2D uMap;
-                uniform float uFeatherX;
-                uniform float uFeatherY;
+                uniform float uOpacity;
+                uniform float uAspect;
+                uniform float uCornerRadius;
                 uniform float uOffsetX;
                 uniform float uScaleX;
                 varying vec2 vUv;
                 void main() {
-                  float u = vUv.x;
-                  float v = vUv.y;
-                  vec2 sampleUv = vec2(u * uScaleX + uOffsetX, v);
+                  vec2 sampleUv = vec2(vUv.x * uScaleX + uOffsetX, vUv.y);
                   vec3 col = texture2D(uMap, sampleUv).rgb;
 
-                  float ax = uFeatherX > 0.0001 ? smoothstep(0.0, uFeatherX, u) * smoothstep(0.0, uFeatherX, 1.0 - u) : 1.0;
-                  float ay = uFeatherY > 0.0001 ? smoothstep(0.0, uFeatherY, v) * smoothstep(0.0, uFeatherY, 1.0 - v) : 1.0;
-                  gl_FragColor = vec4(col, ax * ay);
+                  // Apple Vision Pro style crisp rounded-rectangle spatial window + subtle warm rim
+                  vec2 halfSize = vec2(0.5 * uAspect, 0.5);
+                  vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
+                  vec2 q = abs(p) - (halfSize - vec2(uCornerRadius));
+                  float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uCornerRadius;
+
+                  float mask = 1.0 - smoothstep(-0.006, 0.004, dist);
+                  float rim = smoothstep(-0.011, -0.002, dist) * (1.0 - smoothstep(-0.002, 0.004, dist));
+                  col = mix(col, vec3(1.0, 0.92, 0.80), rim * 0.28);
+
+                  float alpha = mask * uOpacity;
+                  if (alpha < 0.002) discard;
+                  gl_FragColor = vec4(col, alpha);
                 }
               `
             });
+            this.screenMats.push(mat);
+            return mat;
+          };
 
           if (isSbs) {
             const leftMesh = mesh;
@@ -1593,12 +1625,46 @@
         this.mainCamera.object3D.rotation.set(pitchRad, 0, 0);
       },
 
+      animateCinemaBlend: function (fromT, toT, durationMs, screenEl) {
+        return new Promise((resolve) => {
+          if (this.cinemaAnim && this.cinemaAnim.resolve) {
+            const prev = this.cinemaAnim;
+            this.cinemaAnim = null;
+            prev.resolve();
+          }
+          this.cinemaAnim = {
+            from: fromT,
+            to: toT,
+            elapsed: 0,
+            duration: durationMs,
+            screenEl,
+            resolve
+          };
+        });
+      },
+
+      applyCinemaBlend: function (t, screenEl) {
+        // t = 0: bright 4K 360° room (1.0), hidden window (0.0)
+        // t = 1: cozy warm-dimmed 4K 360° room (0.26), crisp full-opacity floating cinema window (1.0)
+        const roomComp = this.room360Sphere && this.room360Sphere.components && this.room360Sphere.components["pure-360-sphere"];
+        if (roomComp && roomComp.setBrightness) {
+          roomComp.setBrightness(1.0 - 0.74 * t);
+        }
+        if (screenEl) {
+          const sComp = screenEl.components && screenEl.components["spatial-video-screen"];
+          if (sComp && sComp.setOpacity) sComp.setOpacity(t);
+          const sc = 0.94 + 0.06 * t;
+          screenEl.object3D.scale.set(sc, sc, 1);
+        }
+      },
+
       returnToIdleRoom: async function (reasonMsg) {
         if (this.currentState !== "playing") return;
         this.currentState = "transition";
         this.debugLog(`RETURN idle ${reasonMsg ? "(" + reasonMsg + ")" : ""}`);
 
-        await this.animateFade(0, 1, 320);
+        const prevScreen = this.activeChoice ? this.screens[this.activeChoice] : null;
+        await this.animateCinemaBlend(1, 0, 400, prevScreen);
 
         Object.values(this.videos).forEach((v) => {
           try { v.pause(); } catch (_) {}
@@ -1625,7 +1691,6 @@
         if (reasonMsg) this.setVrStatus(reasonMsg, 4000);
         else this.setVrStatus("");
 
-        await this.animateFade(1, 0, 320);
         this.currentState = "idle";
         this.idleEnteredAt = performance.now();
       },
@@ -1686,30 +1751,33 @@
       },
 
       enterTheater: async function (choice) {
-        await this.animateFade(0, 1, 320);
-
-        this.idleRoomStage.setAttribute("visible", "false");
+        // Keep the 4K 360° living room AND bare-hand tracking visible; smoothly dim room into warm cinema ambience!
         this.choicePanel.setAttribute("visible", "false");
-        if (this.handMeshLeft) this.handMeshLeft.setAttribute("visible", "false");
-        if (this.handMeshRight) this.handMeshRight.setAttribute("visible", "false");
 
-        // videoTheaterStage is a direct child of mainCamera (0-lag head-locked full-FOV!)
-        this.videoTheaterStage.object3D.position.set(0, 0, 0);
-        this.videoTheaterStage.object3D.rotation.set(0, 0, 0);
-
-        if (!this.isRealXr()) {
-          this.centerDesktopCamera(0);
-          this.mainCamera.setAttribute("look-controls", "enabled: false");
+        // World-space placement straight in front of viewer's current eye position & yaw (NOT head-locked!)
+        if (this.isRealXr()) {
+          this.mainCamera.object3D.getWorldPosition(this.tmpCamPos);
+          this.mainCamera.object3D.getWorldQuaternion(this.tmpQuat);
+          this.tmpEuler.setFromQuaternion(this.tmpQuat, "YXZ");
+          this.videoTheaterStage.object3D.position.copy(this.tmpCamPos);
+          this.videoTheaterStage.object3D.rotation.set(0, this.tmpEuler.y, 0);
+        } else {
+          this.videoTheaterStage.object3D.position.set(0, 1.48, 0);
+          this.videoTheaterStage.object3D.rotation.set(0, 0, 0);
+          this.centerDesktopCamera((-3 * Math.PI) / 180);
+          this.mainCamera.setAttribute("look-controls", "enabled: true");
         }
 
+        const activeScreen = this.screens[choice];
         this.screens.head.setAttribute("visible", choice === "head");
         this.screens.paw.setAttribute("visible", choice === "paw");
+        this.applyCinemaBlend(0, activeScreen);
         this.videoTheaterStage.setAttribute("visible", "true");
 
         this.playStartedAt = performance.now();
         this.lastRetryAt = performance.now();
         this.currentState = "playing";
-        await this.animateFade(1, 0, 320);
+        await this.animateCinemaBlend(0, 1, 420, activeScreen);
       },
 
       /**
@@ -1772,7 +1840,21 @@
       tick: function (time, timeDelta) {
         this.monitorPlayback();
 
-        // 1. WebXR-safe smooth fade animation (runs inside XR session frame loop!)
+        // 1. WebXR-safe smooth cinema blend (dimming 4K 360° room + fading floating window!)
+        if (this.cinemaAnim) {
+          this.cinemaAnim.elapsed += Math.min(timeDelta || 16, 60);
+          const p = Math.min(1, this.cinemaAnim.elapsed / this.cinemaAnim.duration);
+          const ease = p * p * (3 - 2 * p);
+          const t = this.cinemaAnim.from + (this.cinemaAnim.to - this.cinemaAnim.from) * ease;
+          this.applyCinemaBlend(t, this.cinemaAnim.screenEl);
+          if (p >= 1) {
+            const done = this.cinemaAnim;
+            this.cinemaAnim = null;
+            done.resolve();
+          }
+        }
+
+        // 1b. WebXR-safe smooth fade animation (runs inside XR session frame loop!)
         if (this.fadeAnim) {
           this.fadeAnim.elapsed += Math.min(timeDelta || 16, 60);
           const p = Math.min(1, this.fadeAnim.elapsed / this.fadeAnim.duration);
