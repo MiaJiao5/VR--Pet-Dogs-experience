@@ -197,7 +197,7 @@
   <div id="flatVideoStage" class="xr-video-pool" aria-hidden="true">
     <video
       id="videoHead"
-      src="assets/dog_head_new.mp4?v=12"
+      src="assets/pano_head.mp4?v=18"
       preload="none"
       playsinline
       webkit-playsinline
@@ -433,11 +433,24 @@
             loadedTex.magFilter = THREE.LinearFilter;
             loadedTex.needsUpdate = true;
 
+            this.vidTextures = {};
+            this.activeVidEl = null;
+            this.activeVidTex = null;
+            this.lastVidFrameKey = -1;
+
+            const dummyTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+            dummyTex.needsUpdate = true;
+
             this.sphereMat = new THREE.ShaderMaterial({
               side: THREE.BackSide,
               depthWrite: false,
               uniforms: {
                 uMap: { value: loadedTex },
+                uVidMap: { value: dummyTex },
+                uVidMix: { value: 0.0 },
+                uVidUStart: { value: 0.055556 },
+                uVidUSpan: { value: 0.888889 },
+                uVidGain: { value: new THREE.Vector3(0.9936, 0.9825, 0.9868) },
                 uZoomOut: { value: this.data.zoomOut },
                 uCosP: { value: Math.cos(pRad) },
                 uSinP: { value: Math.sin(pRad) },
@@ -454,6 +467,11 @@
                 const float PI = 3.14159265359;
                 const float TWO_PI = 6.28318530718;
                 uniform sampler2D uMap;
+                uniform sampler2D uVidMap;
+                uniform float uVidMix;
+                uniform float uVidUStart;
+                uniform float uVidUSpan;
+                uniform vec3 uVidGain;
                 uniform float uZoomOut;
                 uniform float uCosP;
                 uniform float uSinP;
@@ -478,7 +496,20 @@
                   float lat = asin(clamp(p2.y, -1.0, 1.0));
                   vec2 uv = vec2(0.5 + lon / TWO_PI, 0.5 + lat / PI);
                   vec3 rgb = texture2D(uMap, uv).rgb;
-                  // Gentle warm cinema ambience tint when dimmed during video playback
+
+                  // Single-sphere true 360° panoramic video seamless blend (zero screen, zero rear seam, 4K surround!)
+                  if (uVidMix > 0.001) {
+                    float vidU = (uv.x - uVidUStart) / uVidUSpan;
+                    float vidV = uv.y;
+                    if (vidU > 0.0 && vidU < 1.0) {
+                      float mx = smoothstep(0.0, 0.045, vidU) * smoothstep(0.0, 0.045, 1.0 - vidU);
+                      float my = smoothstep(0.0, 0.015, vidV) * (1.0 - smoothstep(0.76, 0.88, vidV));
+                      vec3 vidRgb = texture2D(uVidMap, vec2(vidU, vidV)).rgb * uVidGain;
+                      rgb = mix(rgb, vidRgb, mx * my * uVidMix);
+                    }
+                  }
+
+                  // Gentle warm cinema ambience tint when dimmed during non-360 video playback
                   vec3 warmTint = mix(vec3(0.95, 0.87, 0.78), vec3(1.0), clamp(uBrightness, 0.0, 1.0));
                   gl_FragColor = vec4(rgb * uBrightness * warmTint, 1.0);
                 }
@@ -494,6 +525,29 @@
           this.setBrightness = (val) => {
             if (this.sphereMat && this.sphereMat.uniforms && this.sphereMat.uniforms.uBrightness) {
               this.sphereMat.uniforms.uBrightness.value = val;
+            }
+          };
+
+          this.bindVideoSource = (videoEl) => {
+            if (!this.sphereMat || !videoEl) return;
+            const id = videoEl.id || "vid";
+            if (!this.vidTextures[id]) {
+              const vt = new THREE.VideoTexture(videoEl);
+              vt.colorSpace = THREE.NoColorSpace;
+              vt.minFilter = THREE.LinearFilter;
+              vt.magFilter = THREE.LinearFilter;
+              this.vidTextures[id] = vt;
+            }
+            this.activeVidEl = videoEl;
+            this.activeVidTex = this.vidTextures[id];
+            this.lastVidFrameKey = -1;
+            if (videoEl.readyState >= 2) this.activeVidTex.needsUpdate = true;
+            this.sphereMat.uniforms.uVidMap.value = this.activeVidTex;
+          };
+
+          this.setVideoMix = (val) => {
+            if (this.sphereMat && this.sphereMat.uniforms && this.sphereMat.uniforms.uVidMix) {
+              this.sphereMat.uniforms.uVidMix.value = val;
             }
           };
 
@@ -517,6 +571,23 @@
 
         if (this.el.hasLoaded) setup();
         else this.el.addEventListener("loaded", setup, { once: true });
+      },
+
+      tick: function () {
+        if (this.activeVidTex && this.activeVidEl && this.sphereMat && this.sphereMat.uniforms.uVidMix.value > 0.001) {
+          if (this.activeVidEl.readyState >= 2) {
+            const q = typeof this.activeVidEl.getVideoPlaybackQuality === "function"
+              ? this.activeVidEl.getVideoPlaybackQuality()
+              : null;
+            const frameKey = q && q.totalVideoFrames > 0
+              ? q.totalVideoFrames
+              : Math.floor(this.activeVidEl.currentTime * 24);
+            if (frameKey !== this.lastVidFrameKey) {
+              this.lastVidFrameKey = frameKey;
+              this.activeVidTex.needsUpdate = true;
+            }
+          }
+        }
       }
     });
 
@@ -1396,7 +1467,9 @@
         });
         this.vrComfortVignette = document.getElementById("vrComfortVignette");
         this.flatVideoStage = document.getElementById("flatVideoStage");
-        this.playingMode = null; // "flat" (Desktop/Mobile 2D) | "vr" (Meta Quest 3S B+C)
+        this.is360Choice = { head: true, paw: false }; // head uses true 360° single-sphere video!
+        this.playingMode = null; // "pano360" | "flat" | "vr"
+        this.panoMixAnim = null;
         this.theaterYaw = 0;
         this.theaterPitch = 0;
         this.vignetteTurnFactor = 0;
@@ -1564,10 +1637,12 @@
         if (!v || this.videoReady[key] || this.videoLoading[key]) return;
         this.videoLoading[key] = true;
         const url = v.getAttribute("src");
-        const CACHE_NAME = "vr-dog-media-v12";
+        const CACHE_NAME = "vr-dog-media-v18";
         if ("caches" in window) {
           caches.delete("vr-dog-media-v7").catch(() => {});
           caches.delete("vr-dog-media-v10").catch(() => {});
+          caches.delete("vr-dog-media-v12").catch(() => {});
+          caches.delete("vr-dog-media-v16").catch(() => {});
         }
         try {
           let blob = null;
@@ -1831,6 +1906,17 @@
         });
       },
 
+      animatePanoMix: function (fromVal, toVal, durationMs) {
+        return new Promise((resolve) => {
+          if (this.panoMixAnim && this.panoMixAnim.resolve) {
+            const prev = this.panoMixAnim;
+            this.panoMixAnim = null;
+            prev.resolve();
+          }
+          this.panoMixAnim = { from: fromVal, to: toVal, elapsed: 0, duration: durationMs, resolve };
+        });
+      },
+
       returnToIdleRoom: async function (reasonMsg) {
         if (this.currentState !== "playing") return;
         this.currentState = "transition";
@@ -1839,7 +1925,14 @@
         const prevMode = this.playingMode;
         const prevChoice = this.activeChoice;
 
-        if (prevMode === "flat") {
+        if (prevMode === "pano360") {
+          // True 360° single-sphere video: seamlessly dissolve back to 4K static room!
+          await this.animatePanoMix(1, 0, 280);
+          Object.values(this.videos).forEach((v) => {
+            try { v.pause(); } catch (_) {}
+            try { v.currentTime = 0; } catch (_) {}
+          });
+        } else if (prevMode === "flat") {
           // Channel 1 (Desktop/Mobile 2D): smoothly fade out full-screen video & brighten original 4K 360° room
           if (this.flatVideoStage) {
             this.flatVideoStage.classList.remove("flat-visible");
@@ -1981,7 +2074,24 @@
           try { activeVid.currentTime = 0; } catch (_) {}
         }
 
-        if (this.isRealXr() || this.forceVrPreview) {
+        if (this.is360Choice && this.is360Choice[choice]) {
+          // =================================================================
+          // TRUE 360° SINGLE-SPHERE PANORAMIC VIDEO (Zero screen, full 360°!)
+          // Works identically on BOTH Meta Quest 3S VR AND Desktop/Mobile!
+          // =================================================================
+          this.playingMode = "pano360";
+          const roomComp = this.room360Sphere && this.room360Sphere.components && this.room360Sphere.components["pure-360-sphere"];
+          if (roomComp && roomComp.bindVideoSource) {
+            roomComp.setBrightness(1.0);
+            roomComp.bindVideoSource(activeVid);
+            roomComp.setVideoMix(0.0);
+          }
+
+          this.playStartedAt = performance.now();
+          this.lastRetryAt = performance.now();
+          this.currentState = "playing";
+          await this.animatePanoMix(0, 1, 260);
+        } else if (this.isRealXr() || this.forceVrPreview) {
           // =================================================================
           // CHANNEL 2: META QUEST 3S VR MODE (Borderless Feather + B + C!)
           // =================================================================
@@ -2106,6 +2216,21 @@
           if (this.xrWait.elapsed >= this.xrWait.duration) {
             const done = this.xrWait;
             this.xrWait = null;
+            done.resolve();
+          }
+        }
+
+        // 0b. WebXR-safe true 360° single-sphere video blend animation
+        if (this.panoMixAnim) {
+          this.panoMixAnim.elapsed += Math.min(timeDelta || 16, 60);
+          const p = Math.min(1, this.panoMixAnim.elapsed / this.panoMixAnim.duration);
+          const ease = p * p * (3 - 2 * p);
+          const val = this.panoMixAnim.from + (this.panoMixAnim.to - this.panoMixAnim.from) * ease;
+          const roomComp = this.room360Sphere && this.room360Sphere.components && this.room360Sphere.components["pure-360-sphere"];
+          if (roomComp && roomComp.setVideoMix) roomComp.setVideoMix(val);
+          if (p >= 1) {
+            const done = this.panoMixAnim;
+            this.panoMixAnim = null;
             done.resolve();
           }
         }
