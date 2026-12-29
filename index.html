@@ -188,16 +188,16 @@
   <div id="flatVideoStage" class="xr-video-pool" aria-hidden="true">
     <video
       id="videoHead"
-      src="assets/pano_head.mp4?v=25"
-      preload="none"
+      src="assets/pano_head.mp4?v=26"
+      preload="metadata"
       playsinline
       webkit-playsinline
       crossorigin="anonymous"
     ></video>
     <video
       id="videoPaw"
-      src="assets/pano_paw.mp4?v=25"
-      preload="none"
+      src="assets/pano_paw.mp4?v=26"
+      preload="metadata"
       playsinline
       webkit-playsinline
       crossorigin="anonymous"
@@ -1305,7 +1305,12 @@
             const aframeId = side === "left" ? "handMeshLeft" : "handMeshRight";
             const aframeEl = document.getElementById(aframeId);
             const aframeComp = aframeEl && aframeEl.components && aframeEl.components["hand-tracking-controls"];
-            const glbVisible = !!(aframeComp && aframeComp.mesh && aframeComp.mesh.visible && aframeEl.object3D && aframeEl.object3D.visible);
+            const skinned = aframeComp && aframeComp.skinnedMesh;
+            const objMesh = aframeEl && aframeEl.getObject3D && aframeEl.getObject3D("mesh");
+            const glbVisible = !!(
+              aframeEl && aframeEl.object3D && aframeEl.object3D.visible &&
+              ((skinned && skinned.visible) || (objMesh && objMesh.visible))
+            );
 
             const fh = this.fallbackHands[side];
             if (glbVisible) {
@@ -1746,12 +1751,17 @@
         this.preloadAllVideos();
       },
 
-      preloadAllVideos: async function () {
+      preloadAllVideos: function () {
         this.preloadAllAudios();
-        await Promise.all([
-          this.preloadVideoBlob("head"),
-          this.preloadVideoBlob("paw")
-        ]);
+        // Use native browser HTTP Range streaming (faststart MP4) — avoids Chromium's
+        // HTTP cache lock deadlock caused by duplicate JS fetch() + <video> on the same URL!
+        ["head", "paw"].forEach((key) => {
+          const v = this.videos[key];
+          if (!v) return;
+          v.preload = "auto";
+          this.videoProgress[key] = 100;
+          this.videoReady[key] = true;
+        });
         if (this.currentState === "idle") {
           this.setVrStatus("");
         }
