@@ -188,7 +188,7 @@
   <div id="flatVideoStage" class="xr-video-pool" aria-hidden="true">
     <video
       id="videoHead"
-      src="assets/pano_head.mp4?v=24"
+      src="assets/pano_head.mp4?v=25"
       preload="none"
       playsinline
       webkit-playsinline
@@ -196,7 +196,7 @@
     ></video>
     <video
       id="videoPaw"
-      src="assets/pano_paw.mp4?v=24"
+      src="assets/pano_paw.mp4?v=25"
       preload="none"
       playsinline
       webkit-playsinline
@@ -928,19 +928,19 @@
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.roundRect(pad + 34, canvas.height / 2 - 42, 16, 84, 8);
+      ctx.roundRect(pad + 34, canvas.height / 2 - 48, 16, 96, 8);
       ctx.fillStyle = accentColor;
       ctx.fill();
 
       ctx.fillStyle = "#fffaf2";
-      ctx.font = "700 58px 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif";
+      ctx.font = "700 56px 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(titleZh, pad + 82, canvas.height / 2 - 22);
+      ctx.fillText(titleZh, pad + 82, canvas.height / 2 - 30);
 
-      ctx.fillStyle = isHovered ? accentColor : "rgba(255, 236, 208, 0.85)";
-      ctx.font = "600 34px 'Segoe UI', -apple-system, sans-serif";
-      ctx.fillText(titleEn, pad + 84, canvas.height / 2 + 40);
+      ctx.fillStyle = isHovered ? accentColor : "rgba(255, 236, 208, 0.90)";
+      ctx.font = "600 48px 'Segoe UI', -apple-system, sans-serif";
+      ctx.fillText(titleEn, pad + 84, canvas.height / 2 + 36);
 
       return canvas;
     }
@@ -1058,7 +1058,8 @@
           try {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (!AudioCtx) return;
-            if (!this.audioCtx) this.audioCtx = new AudioCtx();
+            if (!window.__vrAudioCtx) window.__vrAudioCtx = new AudioCtx();
+            this.audioCtx = window.__vrAudioCtx;
             if (this.audioCtx.state === "suspended") this.audioCtx.resume();
             const osc = this.audioCtx.createOscillator();
             const gain = this.audioCtx.createGain();
@@ -1607,6 +1608,20 @@
           head: document.getElementById("videoHead"),
           paw: document.getElementById("videoPaw")
         };
+        this.audioUrls = {
+          head: "assets/audio_head.mp3?v=26",
+          paw: "assets/audio_paw.mp3?v=26"
+        };
+        this.audioElements = {
+          head: new Audio(this.audioUrls.head),
+          paw: new Audio(this.audioUrls.paw)
+        };
+        Object.values(this.audioElements).forEach((a) => {
+          a.preload = "auto";
+          a.volume = 1.0;
+          a.muted = false;
+        });
+        this.syncedAudioStarted = false;
         this.screens = {
           head: document.getElementById("headVideoScreen"),
           paw: document.getElementById("pawVideoScreen")
@@ -1732,11 +1747,76 @@
       },
 
       preloadAllVideos: async function () {
-        await this.preloadVideoBlob("head");
-        await this.preloadVideoBlob("paw");
+        this.preloadAllAudios();
+        await Promise.all([
+          this.preloadVideoBlob("head"),
+          this.preloadVideoBlob("paw")
+        ]);
         if (this.currentState === "idle") {
           this.setVrStatus("");
         }
+      },
+
+      ensureAudioCtx: function () {
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return null;
+          if (!window.__vrAudioCtx) window.__vrAudioCtx = new AudioCtx();
+          if (window.__vrAudioCtx.state === "suspended") {
+            window.__vrAudioCtx.resume().catch(() => {});
+          }
+          return window.__vrAudioCtx;
+        } catch (_) {
+          return null;
+        }
+      },
+
+      preloadAllAudios: function () {
+        Object.values(this.audioElements || {}).forEach((a) => {
+          try { a.load(); } catch (_) {}
+        });
+      },
+
+      stopSyncedAudio: function () {
+        Object.values(this.audioElements || {}).forEach((a) => {
+          try { a.pause(); } catch (_) {}
+          try { a.currentTime = 0; } catch (_) {}
+          a.volume = 1.0;
+        });
+        this.syncedAudioStarted = false;
+      },
+
+      armSyncedAudioOnGesture: function (choice) {
+        this.stopSyncedAudio();
+        const el = this.audioElements && this.audioElements[choice];
+        if (!el) return;
+        try {
+          el.muted = false;
+          el.volume = 0.001; // Consume user gesture synchronously during 0.45s highlight beat
+          el.currentTime = 0;
+          const p = el.play();
+          if (p && p.catch) {
+            p.catch((e) => this.debugLog(`ARM AUDIO ${choice} fail: ${e && e.name}`));
+          }
+        } catch (_) {}
+      },
+
+      startSyncedAudio: function (choice, offsetSec = 0) {
+        this.syncedAudioStarted = true;
+        const startAt = Math.max(0, Number(offsetSec) || 0);
+        const el = this.audioElements && this.audioElements[choice];
+        if (!el) return;
+        try {
+          el.muted = false;
+          el.volume = 1.0;
+          if (Math.abs((el.currentTime || 0) - startAt) > 0.2) {
+            el.currentTime = startAt;
+          }
+          if (el.paused) {
+            el.play().catch((e) => this.debugLog(`PLAY AUDIO ${choice} fail: ${e && e.name}`));
+          }
+          this.debugLog(`SYNC AUDIO ${choice} playing @${startAt.toFixed(2)}s vol=${el.volume}`);
+        } catch (_) {}
       },
 
       updateIdlePreloadBanner: function () {
@@ -1761,7 +1841,7 @@
         if (!v || this.videoReady[key] || this.videoLoading[key]) return;
         this.videoLoading[key] = true;
         const url = v.getAttribute("src");
-        const CACHE_NAME = "vr-dog-media-v24";
+        const CACHE_NAME = "vr-dog-media-v25";
         if ("caches" in window) {
           caches.delete("vr-dog-media-v7").catch(() => {});
           caches.delete("vr-dog-media-v10").catch(() => {});
@@ -1772,6 +1852,7 @@
           caches.delete("vr-dog-media-v21").catch(() => {});
           caches.delete("vr-dog-media-v22").catch(() => {});
           caches.delete("vr-dog-media-v23").catch(() => {});
+          caches.delete("vr-dog-media-v24").catch(() => {});
         }
         try {
           let blob = null;
@@ -1789,9 +1870,16 @@
           }
 
           if (!blob) {
-            const res = await fetch(url, { cache: "force-cache" });
+            const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+            const timer = ac ? setTimeout(() => ac.abort(), 18000) : null;
+            let res;
+            try {
+              res = await fetch(url, ac ? { signal: ac.signal } : undefined);
+            } finally {
+              if (timer) clearTimeout(timer);
+            }
             if (!res.ok || !res.body) throw new Error("HTTP " + res.status);
-            const total = Number(res.headers.get("Content-Length")) || 0;
+            const total = Number(res.headers.get("Content-Length")) || 4800000;
             const reader = res.body.getReader();
             const chunks = [];
             let received = 0;
@@ -1800,7 +1888,7 @@
               if (done) break;
               chunks.push(value);
               received += value.length;
-              this.videoProgress[key] = total ? Math.min(99, Math.floor((received / total) * 100)) : 0;
+              this.videoProgress[key] = Math.min(99, Math.floor((received / total) * 100));
               this.updateIdlePreloadBanner();
             }
             blob = new Blob(chunks, { type: "video/mp4" });
@@ -1813,6 +1901,15 @@
           }
 
           const blobUrl = URL.createObjectURL(blob);
+          // Never interrupt a video that is already streaming & playing right now!
+          if (this.activeChoice === key && !v.paused && v.readyState >= 2) {
+            this.pendingBlobUrls = this.pendingBlobUrls || {};
+            this.pendingBlobUrls[key] = blobUrl;
+            this.videoProgress[key] = 100;
+            this.videoReady[key] = true;
+            this.debugLog(`BLOB ${key} cached in bg (kept live stream)`);
+            return;
+          }
           if (this.activeChoice === key) { try { v.pause(); } catch (_) {} }
           v.removeAttribute("crossorigin");
           v.src = blobUrl;
@@ -2049,6 +2146,7 @@
 
       returnToIdleRoom: async function (reasonMsg) {
         if (this.currentState !== "playing") return;
+        this.stopSyncedAudio();
         this.currentState = "transition";
         this.debugLog(`RETURN idle (${this.playingMode}) ${reasonMsg ? "(" + reasonMsg + ")" : ""}`);
 
@@ -2164,16 +2262,18 @@
         if (videoEl.readyState >= 1) {
           try { videoEl.currentTime = 0; } catch (_) {}
         }
-        // Keep muted so Quest 3S WebXR hand gestures never hit autoplay NotAllowedError
+        // Keep <video> muted so Quest 3S NEVER blocks video.play(); arm paired MP3 synchronously on click!
+        this.ensureAudioCtx();
+        this.armSyncedAudioOnGesture(choice);
         videoEl.muted = true;
         this.lastPlayError = null;
-        if (this.videoReady[choice]) {
-          this.requestPlay(videoEl, "initial");
-          this.setVrStatus("正在打开视频… Opening video…");
-        } else {
-          this.preloadVideoBlob(choice);
-          this.setVrStatus(`正在下载视频 ${this.videoProgress[choice]}% · Downloading…`);
+        // Instant progressive streaming: NEVER block playback waiting for 100% JS Blob download!
+        if (!this.videoReady[choice]) {
+          videoEl.preload = "auto";
+          this.videoReady[choice] = true;
         }
+        this.requestPlay(videoEl, "initial");
+        this.setVrStatus("正在打开视频… Opening video…");
         this.enterTheater(choice);
       },
 
@@ -2204,6 +2304,7 @@
         if (activeVid && activeVid.readyState >= 1) {
           try { activeVid.currentTime = 0; } catch (_) {}
         }
+        this.startSyncedAudio(choice, 0);
 
         if (this.is360Choice && this.is360Choice[choice]) {
           // =================================================================
@@ -2317,6 +2418,9 @@
         const isRunning = !v.paused && v.readyState >= 3 && v.currentTime > 0.05;
 
         if (isRunning) {
+          if (!this.syncedAudioStarted) {
+            this.startSyncedAudio(this.activeChoice, v.currentTime);
+          }
           if (this.currentStatusMsg) this.setVrStatus("");
           return;
         }
