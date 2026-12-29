@@ -188,16 +188,16 @@
   <div id="flatVideoStage" class="xr-video-pool" aria-hidden="true">
     <video
       id="videoHead"
-      src="assets/pano_head.mp4?v=26"
-      preload="metadata"
+      data-src="assets/pano_head.mp4?v=27"
+      preload="none"
       playsinline
       webkit-playsinline
       crossorigin="anonymous"
     ></video>
     <video
       id="videoPaw"
-      src="assets/pano_paw.mp4?v=26"
-      preload="metadata"
+      data-src="assets/pano_paw.mp4?v=27"
+      preload="none"
       playsinline
       webkit-playsinline
       crossorigin="anonymous"
@@ -1226,29 +1226,58 @@
           this.HAND_JOINTS = HAND_JOINTS;
           this.HAND_BONES = HAND_BONES;
           this.fallbackHands = {};
-          const jointGeo = new THREE.SphereGeometry(1, 10, 10);
-          const boneGeo = new THREE.CylinderGeometry(0.0075, 0.0085, 1, 8);
-          const skinMat = new THREE.MeshBasicMaterial({ color: 0xf0d5be, transparent: true, opacity: 0.88 });
-          const boneMat = new THREE.MeshBasicMaterial({ color: 0xe6c3a5, transparent: true, opacity: 0.82 });
+          // ===== Smooth semi-transparent "ghost hand" (Quest-style), replaces the skeleton look =====
+          // Two passes share each geometry: (1) invisible depth pre-pass, (2) translucent color pass with
+          // LessEqual depth -> overlapping finger capsules / palm blend as ONE clean translucent silhouette.
+          const jointGeo = new THREE.SphereGeometry(1, 16, 12);
+          const boneGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true);
+          const depthMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, side: THREE.DoubleSide });
+          const ghostMat = new THREE.MeshBasicMaterial({
+            color: 0xdcecff,
+            transparent: true,
+            opacity: 0.42,
+            depthWrite: false,
+            depthFunc: THREE.LessEqualDepth,
+            side: THREE.DoubleSide
+          });
+          const PALM_RING = [
+            "wrist", "thumb-metacarpal", "thumb-phalanx-proximal", "index-finger-phalanx-proximal",
+            "middle-finger-phalanx-proximal", "ring-finger-phalanx-proximal", "pinky-finger-phalanx-proximal",
+            "pinky-finger-metacarpal"
+          ];
+          this.PALM_RING = PALM_RING;
+          const GHOST_BONES = HAND_BONES.filter(([a, b]) => !(a === "wrist" && b !== "thumb-metacarpal") &&
+            !(a.endsWith("phalanx-proximal") && b.endsWith("phalanx-proximal")));
+          const makePair = (geo, grp) => {
+            const d = new THREE.Mesh(geo, depthMat);
+            const c = new THREE.Mesh(geo, ghostMat);
+            d.renderOrder = 990;
+            c.renderOrder = 991;
+            d.frustumCulled = false;
+            c.frustumCulled = false;
+            d.visible = false;
+            c.visible = false;
+            grp.add(d);
+            grp.add(c);
+            return [d, c];
+          };
 
           ["left", "right"].forEach((handedness) => {
             const grp = new THREE.Group();
             grp.visible = false;
             const joints = {};
-            HAND_JOINTS.forEach((jn) => {
-              const m = new THREE.Mesh(jointGeo, skinMat);
-              m.visible = false;
-              grp.add(m);
-              joints[jn] = m;
-            });
-            const bones = HAND_BONES.map(([a, b]) => {
-              const m = new THREE.Mesh(boneGeo, boneMat);
-              m.visible = false;
-              grp.add(m);
-              return { mesh: m, a, b };
-            });
+            HAND_JOINTS.forEach((jn) => { joints[jn] = makePair(jointGeo, grp); });
+            const bones = GHOST_BONES.map(([a, b]) => ({ pair: makePair(boneGeo, grp), a, b }));
+            // Palm: dynamic triangle fan (center + ring), thickened by drawing it double-sided
+            const palmGeo = new THREE.BufferGeometry();
+            const n = PALM_RING.length;
+            palmGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array((n + 1) * 3), 3));
+            const idx = [];
+            for (let i = 0; i < n; i++) idx.push(0, 1 + i, 1 + ((i + 1) % n));
+            palmGeo.setIndex(idx);
+            const palm = makePair(palmGeo, grp);
             sceneEl.object3D.add(grp);
-            this.fallbackHands[handedness] = { grp, joints, bones };
+            this.fallbackHands[handedness] = { grp, joints, bones, palm, palmGeo };
           });
           this.upVec = new THREE.Vector3(0, 1, 0);
           this.boneDir = new THREE.Vector3();
@@ -1302,58 +1331,82 @@
             if (!side || !this.fallbackHands[side]) continue;
             seenHandedness.add(side);
 
+            // Always hide A-Frame's own hand model so ONLY the clean translucent ghost hand shows
             const aframeId = side === "left" ? "handMeshLeft" : "handMeshRight";
             const aframeEl = document.getElementById(aframeId);
             const aframeComp = aframeEl && aframeEl.components && aframeEl.components["hand-tracking-controls"];
-            const skinned = aframeComp && aframeComp.skinnedMesh;
-            const objMesh = aframeEl && aframeEl.getObject3D && aframeEl.getObject3D("mesh");
-            const glbVisible = !!(
-              aframeEl && aframeEl.object3D && aframeEl.object3D.visible &&
-              ((skinned && skinned.visible) || (objMesh && objMesh.visible))
-            );
-
-            const fh = this.fallbackHands[side];
-            if (glbVisible) {
-              fh.grp.visible = false;
-              continue;
+            if (aframeComp && aframeComp.skinnedMesh && aframeComp.skinnedMesh.material) {
+              aframeComp.skinnedMesh.material.visible = false;
+            }
+            if (aframeEl && aframeEl.object3D) {
+              aframeEl.object3D.traverse((o) => {
+                if (o.isMesh && o.material && o.material.visible !== false) o.material.visible = false;
+              });
             }
 
+            const fh = this.fallbackHands[side];
             let anyJoint = false;
             const posMap = {};
+            const radMap = {};
             for (const jn of this.HAND_JOINTS) {
               const j = src.hand.get(jn);
               const jp = j ? frame.getJointPose(j, refSpace) : null;
-              const jm = fh.joints[jn];
+              const [jd, jc] = fh.joints[jn];
               if (jp) {
                 anyJoint = true;
                 const p = jp.transform.position;
-                const rad = Math.max(0.006, Math.min(0.022, jp.radius || 0.009));
-                jm.position.set(p.x, p.y, p.z);
-                jm.scale.set(rad, rad, rad);
-                jm.visible = true;
-                posMap[jn] = jm.position;
+                const rad = Math.max(0.0065, Math.min(0.02, (jp.radius || 0.009) * 1.05));
+                jd.position.set(p.x, p.y, p.z);
+                jd.scale.set(rad, rad, rad);
+                jc.position.copy(jd.position);
+                jc.scale.copy(jd.scale);
+                jd.visible = jc.visible = true;
+                posMap[jn] = jd.position;
+                radMap[jn] = rad;
               } else {
-                jm.visible = false;
+                jd.visible = jc.visible = false;
               }
             }
             for (const b of fh.bones) {
+              const [bd, bc] = b.pair;
               const pa = posMap[b.a];
               const pb = posMap[b.b];
               if (pa && pb) {
                 this.boneDir.subVectors(pb, pa);
                 const len = this.boneDir.length();
                 if (len > 0.002) {
+                  const r = (radMap[b.a] + radMap[b.b]) * 0.5;
                   this.boneMid.addVectors(pa, pb).multiplyScalar(0.5);
-                  b.mesh.position.copy(this.boneMid);
-                  b.mesh.scale.set(1, len, 1);
-                  b.mesh.quaternion.setFromUnitVectors(this.upVec, this.boneDir.normalize());
-                  b.mesh.visible = true;
+                  bd.position.copy(this.boneMid);
+                  bd.scale.set(r, len, r);
+                  bd.quaternion.setFromUnitVectors(this.upVec, this.boneDir.normalize());
+                  bc.position.copy(bd.position);
+                  bc.scale.copy(bd.scale);
+                  bc.quaternion.copy(bd.quaternion);
+                  bd.visible = bc.visible = true;
                 } else {
-                  b.mesh.visible = false;
+                  bd.visible = bc.visible = false;
                 }
               } else {
-                b.mesh.visible = false;
+                bd.visible = bc.visible = false;
               }
+            }
+            // Palm fan
+            const [pd, pc] = fh.palm;
+            const ring = this.PALM_RING.map((jn) => posMap[jn]);
+            if (ring.every(Boolean)) {
+              const arr = fh.palmGeo.attributes.position.array;
+              let cx = 0, cy = 0, cz = 0;
+              ring.forEach((p, i) => {
+                arr[(i + 1) * 3] = p.x; arr[(i + 1) * 3 + 1] = p.y; arr[(i + 1) * 3 + 2] = p.z;
+                cx += p.x; cy += p.y; cz += p.z;
+              });
+              arr[0] = cx / ring.length; arr[1] = cy / ring.length; arr[2] = cz / ring.length;
+              fh.palmGeo.attributes.position.needsUpdate = true;
+              fh.palmGeo.computeBoundingSphere();
+              pd.visible = pc.visible = true;
+            } else {
+              pd.visible = pc.visible = false;
             }
             fh.grp.visible = anyJoint;
           }
@@ -1589,6 +1642,9 @@
         this.videoReady = { head: false, paw: false };
         this.videoLoading = { head: false, paw: false };
         this.videoProgress = { head: 0, paw: 0 };
+        this.videosPreloaded = false;
+        // Start downloading BOTH videos immediately on page open (in parallel with the 4K room image)
+        setTimeout(() => this.preloadAllVideos(), 0);
         if (this.debugEnabled && this.debugPanel) this.debugPanel.setAttribute("visible", "true");
         this.vrFadeSphere = document.getElementById("vrFadeSphere");
         this.vrFadeSphere.addEventListener("loaded", () => {
@@ -1740,31 +1796,40 @@
         if (this.roomLoaded) return;
         this.roomLoaded = true;
         this.setVrStatus("");
+        this.updateIdlePreloadBanner();
+        this.maybeRevealChoices();
+      },
 
-        if (this.mode !== "phase1" && this.currentState === "idle") {
+      // Options appear ONLY after the 4K room AND both videos are fully in memory -> zero buffering on click
+      maybeRevealChoices: function () {
+        if (!this.roomLoaded || !this.videosPreloaded) return;
+        if (this.mode !== "phase1" && this.currentState === "idle" && !this.choicesRevealed) {
+          this.choicesRevealed = true;
+          this.setVrStatus("");
           this.choicePanel.setAttribute("visible", "true");
           this.idleEnteredAt = performance.now();
         }
-
-        // Preload both compact 3D videos sequentially into RAM + persistent Quest Cache API
-        // so first visit finishes fast and every subsequent reload is 0.1s instant!
-        this.preloadAllVideos();
       },
 
-      preloadAllVideos: function () {
+      preloadAllVideos: async function () {
+        if (this.preloadStarted) return;
+        this.preloadStarted = true;
         this.preloadAllAudios();
-        // Use native browser HTTP Range streaming (faststart MP4) — avoids Chromium's
-        // HTTP cache lock deadlock caused by duplicate JS fetch() + <video> on the same URL!
+        const all = Promise.all([this.preloadVideoBlob("head"), this.preloadVideoBlob("paw")]);
+        // Safety net: never keep the user waiting more than 40s; fall back to streaming
+        const timeout = new Promise((r) => setTimeout(r, 40000));
+        await Promise.race([all, timeout]);
         ["head", "paw"].forEach((key) => {
           const v = this.videos[key];
-          if (!v) return;
-          v.preload = "auto";
-          this.videoProgress[key] = 100;
-          this.videoReady[key] = true;
+          if (v && !v.getAttribute("src")) {
+            v.src = v.dataset.src;
+            v.preload = "auto";
+            this.videoReady[key] = true;
+            this.debugLog(`PRELOAD ${key} timeout -> streaming`);
+          }
         });
-        if (this.currentState === "idle") {
-          this.setVrStatus("");
-        }
+        this.videosPreloaded = true;
+        this.maybeRevealChoices();
       },
 
       ensureAudioCtx: function () {
@@ -1830,13 +1895,12 @@
       },
 
       updateIdlePreloadBanner: function () {
-        if (this.currentState !== "idle") return;
-        if (this.videoReady.head && this.videoReady.paw) {
-          if (this.currentStatusMsg) this.setVrStatus("");
+        if (this.currentState !== "idle" || !this.roomLoaded) return;
+        if (this.videosPreloaded || (this.videoReady.head && this.videoReady.paw)) {
           return;
         }
         const pct = Math.floor((this.videoProgress.head + this.videoProgress.paw) / 2);
-        const msg = `正在预加载 3D 视频 ${pct}% · Preloading…`;
+        const msg = `正在预加载视频 ${pct}% · Preloading videos…`;
         if (msg !== this.currentStatusMsg) {
           [this.vrStatusBanner, this.theaterStatusBanner].forEach((b) => {
             const comp = b && b.components && b.components["vr-status-banner"];
@@ -1850,19 +1914,12 @@
         const v = this.videos[key];
         if (!v || this.videoReady[key] || this.videoLoading[key]) return;
         this.videoLoading[key] = true;
-        const url = v.getAttribute("src");
-        const CACHE_NAME = "vr-dog-media-v25";
+        const url = v.dataset.src || v.getAttribute("src");
+        const CACHE_NAME = "vr-dog-media-v27";
         if ("caches" in window) {
-          caches.delete("vr-dog-media-v7").catch(() => {});
-          caches.delete("vr-dog-media-v10").catch(() => {});
-          caches.delete("vr-dog-media-v12").catch(() => {});
-          caches.delete("vr-dog-media-v16").catch(() => {});
-          caches.delete("vr-dog-media-v18").catch(() => {});
-          caches.delete("vr-dog-media-v20").catch(() => {});
-          caches.delete("vr-dog-media-v21").catch(() => {});
-          caches.delete("vr-dog-media-v22").catch(() => {});
-          caches.delete("vr-dog-media-v23").catch(() => {});
-          caches.delete("vr-dog-media-v24").catch(() => {});
+          ["v7", "v10", "v12", "v16", "v18", "v20", "v21", "v22", "v23", "v24", "v25", "v26"].forEach((s) => {
+            caches.delete("vr-dog-media-" + s).catch(() => {});
+          });
         }
         try {
           let blob = null;
@@ -1881,7 +1938,7 @@
 
           if (!blob) {
             const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
-            const timer = ac ? setTimeout(() => ac.abort(), 18000) : null;
+            const timer = ac ? setTimeout(() => ac.abort(), 38000) : null;
             let res;
             try {
               res = await fetch(url, ac ? { signal: ac.signal } : undefined);
@@ -1934,6 +1991,7 @@
           }
         } catch (e) {
           this.debugLog(`BLOB ${key} failed (${e && e.message}), streaming instead`);
+          if (!v.getAttribute("src")) v.src = url;
           v.preload = "auto";
           this.videoReady[key] = true;
         } finally {
@@ -2278,6 +2336,9 @@
         videoEl.muted = true;
         this.lastPlayError = null;
         // Instant progressive streaming: NEVER block playback waiting for 100% JS Blob download!
+        if (!videoEl.getAttribute("src")) {
+          videoEl.src = videoEl.dataset.src;
+        }
         if (!this.videoReady[choice]) {
           videoEl.preload = "auto";
           this.videoReady[choice] = true;
