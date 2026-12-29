@@ -197,7 +197,7 @@
   <div id="flatVideoStage" class="xr-video-pool" aria-hidden="true">
     <video
       id="videoHead"
-      src="assets/pano_head.mp4?v=22"
+      src="assets/pano_head.mp4?v=23"
       preload="none"
       playsinline
       webkit-playsinline
@@ -205,7 +205,7 @@
     ></video>
     <video
       id="videoPaw"
-      src="assets/pano_paw.mp4?v=22"
+      src="assets/pano_paw.mp4?v=23"
       preload="none"
       playsinline
       webkit-playsinline
@@ -450,7 +450,7 @@
                 uVidMix: { value: 0.0 },
                 uVidUStart: { value: 0.055556 },
                 uVidUSpan: { value: 0.888889 },
-                uVidGain: { value: new THREE.Vector3(0.9936, 0.9825, 0.9868) },
+                uVidGain: { value: new THREE.Vector3(1.0297, 1.0346, 1.0404) },
                 uZoomOut: { value: this.data.zoomOut },
                 uCosP: { value: Math.cos(pRad) },
                 uSinP: { value: Math.sin(pRad) },
@@ -1770,7 +1770,7 @@
         if (!v || this.videoReady[key] || this.videoLoading[key]) return;
         this.videoLoading[key] = true;
         const url = v.getAttribute("src");
-        const CACHE_NAME = "vr-dog-media-v22";
+        const CACHE_NAME = "vr-dog-media-v23";
         if ("caches" in window) {
           caches.delete("vr-dog-media-v7").catch(() => {});
           caches.delete("vr-dog-media-v10").catch(() => {});
@@ -1779,6 +1779,7 @@
           caches.delete("vr-dog-media-v18").catch(() => {});
           caches.delete("vr-dog-media-v20").catch(() => {});
           caches.delete("vr-dog-media-v21").catch(() => {});
+          caches.delete("vr-dog-media-v22").catch(() => {});
         }
         try {
           let blob = null;
@@ -2220,8 +2221,8 @@
           if (roomComp && roomComp.bindVideoSource) {
             roomComp.setBrightness(1.0);
             const gainMap = {
-              head: [0.9936, 0.9825, 0.9868],
-              paw: [0.9979, 0.9870, 0.9891]
+              head: [1.0297, 1.0346, 1.0404],
+              paw: [1.0278, 1.0323, 1.0386]
             };
             roomComp.bindVideoSource(activeVid, gainMap[choice]);
             roomComp.setVideoMix(0.0);
