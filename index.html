@@ -122,8 +122,10 @@
       justify-content: center;
       opacity: 0;
       pointer-events: auto;
-      background: transparent;
-      transition: opacity 0.48s ease;
+      touch-action: none;
+      user-select: none;
+      background: rgba(12, 10, 8, 0.92);
+      transition: opacity 0.42s ease;
     }
 
     .xr-video-pool.flat-active.flat-visible {
@@ -144,35 +146,24 @@
 
     .xr-video-pool.flat-active video.active-video {
       position: relative;
-      width: 96vw;
-      height: 94vh;
+      width: 100vw;
+      height: 100vh;
       object-fit: cover;
       opacity: 1;
-      -webkit-mask-image:
-        linear-gradient(to right, transparent 0%, black 7%, black 93%, transparent 100%),
-        linear-gradient(to bottom, transparent 0%, black 8%, black 92%, transparent 100%);
-      -webkit-mask-composite: source-in;
-      mask-image:
-        linear-gradient(to right, transparent 0%, black 7%, black 93%, transparent 100%),
-        linear-gradient(to bottom, transparent 0%, black 8%, black 92%, transparent 100%);
-      mask-composite: intersect;
+      pointer-events: none;
+      -webkit-mask-image: none;
+      mask-image: none;
     }
 
-    /* Portrait mobile phones: keep full 16:9 dog & hand uncropped over dimmed 360° living room */
+    /* Portrait mobile phones: keep full 16:9 dog & hand uncropped */
     @media (max-aspect-ratio: 4/3) {
       .xr-video-pool.flat-active video.active-video {
         width: 100vw;
         height: auto;
-        max-height: 92vh;
+        max-height: 100vh;
         object-fit: contain;
-        -webkit-mask-image:
-          linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%),
-          linear-gradient(to bottom, transparent 0%, black 9%, black 91%, transparent 100%);
-        -webkit-mask-composite: source-in;
-        mask-image:
-          linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%),
-          linear-gradient(to bottom, transparent 0%, black 9%, black 91%, transparent 100%);
-        mask-composite: intersect;
+        -webkit-mask-image: none;
+        mask-image: none;
       }
     }
 
@@ -197,7 +188,7 @@
   <div id="flatVideoStage" class="xr-video-pool" aria-hidden="true">
     <video
       id="videoHead"
-      src="assets/pano_head.mp4?v=23"
+      src="assets/pano_head.mp4?v=24"
       preload="none"
       playsinline
       webkit-playsinline
@@ -205,7 +196,7 @@
     ></video>
     <video
       id="videoPaw"
-      src="assets/pano_paw.mp4?v=23"
+      src="assets/pano_paw.mp4?v=24"
       preload="none"
       playsinline
       webkit-playsinline
@@ -1770,7 +1761,7 @@
         if (!v || this.videoReady[key] || this.videoLoading[key]) return;
         this.videoLoading[key] = true;
         const url = v.getAttribute("src");
-        const CACHE_NAME = "vr-dog-media-v23";
+        const CACHE_NAME = "vr-dog-media-v24";
         if ("caches" in window) {
           caches.delete("vr-dog-media-v7").catch(() => {});
           caches.delete("vr-dog-media-v10").catch(() => {});
@@ -1780,6 +1771,7 @@
           caches.delete("vr-dog-media-v20").catch(() => {});
           caches.delete("vr-dog-media-v21").catch(() => {});
           caches.delete("vr-dog-media-v22").catch(() => {});
+          caches.delete("vr-dog-media-v23").catch(() => {});
         }
         try {
           let blob = null;
@@ -1935,6 +1927,7 @@
         }
         if (p && typeof p.then === "function") {
           p.then(() => {
+            this.lastPlayError = null;
             this.debugLog(`PLAY ok (${tag}) muted=${videoEl.muted}`);
           }).catch((e) => {
             this.lastPlayError = (e && e.name) || "Error";
@@ -2171,7 +2164,8 @@
         if (videoEl.readyState >= 1) {
           try { videoEl.currentTime = 0; } catch (_) {}
         }
-        videoEl.muted = false;
+        // Keep muted so Quest 3S WebXR hand gestures never hit autoplay NotAllowedError
+        videoEl.muted = true;
         this.lastPlayError = null;
         if (this.videoReady[choice]) {
           this.requestPlay(videoEl, "initial");
@@ -2214,9 +2208,14 @@
         if (this.is360Choice && this.is360Choice[choice]) {
           // =================================================================
           // TRUE 360° SINGLE-SPHERE PANORAMIC VIDEO (Zero screen, full 360°!)
-          // Works identically on BOTH Meta Quest 3S VR AND Desktop/Mobile!
+          // - In VR headset mode: user can freely look around 360°
+          // - In 2D desktop/mobile mode: snap to preset center view & lock mouse/touch drag
           // =================================================================
           this.playingMode = "pano360";
+          if (!this.isRealXr()) {
+            this.centerDesktopCamera(0);
+            this.mainCamera.setAttribute("look-controls", "enabled: false");
+          }
           const roomComp = this.room360Sphere && this.room360Sphere.components && this.room360Sphere.components["pure-360-sphere"];
           if (roomComp && roomComp.bindVideoSource) {
             roomComp.setBrightness(1.0);
