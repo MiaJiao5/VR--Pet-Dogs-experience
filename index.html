@@ -369,14 +369,14 @@
         ></a-entity>
       </a-camera>
 
-      <!-- Pure Bare-Hand Tracking Renderers (No Controllers Needed!) -->
+      <!-- Real Smooth-Skin Bare-Hand Tracking Renderers (Semi-Transparent GLB Mesh!) -->
       <a-entity
         id="handMeshLeft"
-        hand-tracking-controls="hand: left; modelStyle: mesh; modelColor: #f0d5be"
+        hand-tracking-controls="hand: left; modelStyle: mesh; modelColor: #f0d5be; modelOpacity: 0.52"
       ></a-entity>
       <a-entity
         id="handMeshRight"
-        hand-tracking-controls="hand: right; modelStyle: mesh; modelColor: #f0d5be"
+        hand-tracking-controls="hand: right; modelStyle: mesh; modelColor: #f0d5be; modelOpacity: 0.52"
       ></a-entity>
 
       <!-- Pure Bare-Hand Gesture Pointer (Guide Ray + Sticky Pinch + Full-Card Poke + Controller Fallback) -->
@@ -1195,93 +1195,10 @@
             this.rayVisuals.push({ rayLine, hitDot, tipDot });
           }
 
-          // Bulletproof WebXR-native 25-joint articulated 3D hand fallback (guarantees BOTH left & right
-          // hands ALWAYS render in Meta Quest 3S even when A-Frame's fillPoses drops one occluded finger!)
-          const HAND_BONES = [
-            ["wrist", "thumb-metacarpal"], ["thumb-metacarpal", "thumb-phalanx-proximal"],
-            ["thumb-phalanx-proximal", "thumb-phalanx-distal"], ["thumb-phalanx-distal", "thumb-tip"],
-            ["wrist", "index-finger-metacarpal"], ["index-finger-metacarpal", "index-finger-phalanx-proximal"],
-            ["index-finger-phalanx-proximal", "index-finger-phalanx-intermediate"],
-            ["index-finger-phalanx-intermediate", "index-finger-phalanx-distal"], ["index-finger-phalanx-distal", "index-finger-tip"],
-            ["wrist", "middle-finger-metacarpal"], ["middle-finger-metacarpal", "middle-finger-phalanx-proximal"],
-            ["middle-finger-phalanx-proximal", "middle-finger-phalanx-intermediate"],
-            ["middle-finger-phalanx-intermediate", "middle-finger-phalanx-distal"], ["middle-finger-phalanx-distal", "middle-finger-tip"],
-            ["wrist", "ring-finger-metacarpal"], ["ring-finger-metacarpal", "ring-finger-phalanx-proximal"],
-            ["ring-finger-phalanx-proximal", "ring-finger-phalanx-intermediate"],
-            ["ring-finger-phalanx-intermediate", "ring-finger-phalanx-distal"], ["ring-finger-phalanx-distal", "ring-finger-tip"],
-            ["wrist", "pinky-finger-metacarpal"], ["pinky-finger-metacarpal", "pinky-finger-phalanx-proximal"],
-            ["pinky-finger-phalanx-proximal", "pinky-finger-phalanx-intermediate"],
-            ["pinky-finger-phalanx-intermediate", "pinky-finger-phalanx-distal"], ["pinky-finger-phalanx-distal", "pinky-finger-tip"],
-            ["index-finger-phalanx-proximal", "middle-finger-phalanx-proximal"],
-            ["middle-finger-phalanx-proximal", "ring-finger-phalanx-proximal"],
-            ["ring-finger-phalanx-proximal", "pinky-finger-phalanx-proximal"]
-          ];
-          const HAND_JOINTS = [
-            "wrist", "thumb-metacarpal", "thumb-phalanx-proximal", "thumb-phalanx-distal", "thumb-tip",
-            "index-finger-metacarpal", "index-finger-phalanx-proximal", "index-finger-phalanx-intermediate", "index-finger-phalanx-distal", "index-finger-tip",
-            "middle-finger-metacarpal", "middle-finger-phalanx-proximal", "middle-finger-phalanx-intermediate", "middle-finger-phalanx-distal", "middle-finger-tip",
-            "ring-finger-metacarpal", "ring-finger-phalanx-proximal", "ring-finger-phalanx-intermediate", "ring-finger-phalanx-distal", "ring-finger-tip",
-            "pinky-finger-metacarpal", "pinky-finger-phalanx-proximal", "pinky-finger-phalanx-intermediate", "pinky-finger-phalanx-distal", "pinky-finger-tip"
-          ];
-          this.HAND_JOINTS = HAND_JOINTS;
-          this.HAND_BONES = HAND_BONES;
-          this.fallbackHands = {};
-          // ===== Smooth semi-transparent "ghost hand" (Quest-style), replaces the skeleton look =====
-          // Two passes share each geometry: (1) invisible depth pre-pass, (2) translucent color pass with
-          // LessEqual depth -> overlapping finger capsules / palm blend as ONE clean translucent silhouette.
-          const jointGeo = new THREE.SphereGeometry(1, 16, 12);
-          const boneGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true);
-          const depthMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, side: THREE.DoubleSide });
-          const ghostMat = new THREE.MeshBasicMaterial({
-            color: 0xdcecff,
-            transparent: true,
-            opacity: 0.42,
-            depthWrite: false,
-            depthFunc: THREE.LessEqualDepth,
-            side: THREE.DoubleSide
-          });
-          const PALM_RING = [
-            "wrist", "thumb-metacarpal", "thumb-phalanx-proximal", "index-finger-phalanx-proximal",
-            "middle-finger-phalanx-proximal", "ring-finger-phalanx-proximal", "pinky-finger-phalanx-proximal",
-            "pinky-finger-metacarpal"
-          ];
-          this.PALM_RING = PALM_RING;
-          const GHOST_BONES = HAND_BONES.filter(([a, b]) => !(a === "wrist" && b !== "thumb-metacarpal") &&
-            !(a.endsWith("phalanx-proximal") && b.endsWith("phalanx-proximal")));
-          const makePair = (geo, grp) => {
-            const d = new THREE.Mesh(geo, depthMat);
-            const c = new THREE.Mesh(geo, ghostMat);
-            d.renderOrder = 990;
-            c.renderOrder = 991;
-            d.frustumCulled = false;
-            c.frustumCulled = false;
-            d.visible = false;
-            c.visible = false;
-            grp.add(d);
-            grp.add(c);
-            return [d, c];
-          };
-
-          ["left", "right"].forEach((handedness) => {
-            const grp = new THREE.Group();
-            grp.visible = false;
-            const joints = {};
-            HAND_JOINTS.forEach((jn) => { joints[jn] = makePair(jointGeo, grp); });
-            const bones = GHOST_BONES.map(([a, b]) => ({ pair: makePair(boneGeo, grp), a, b }));
-            // Palm: dynamic triangle fan (center + ring), thickened by drawing it double-sided
-            const palmGeo = new THREE.BufferGeometry();
-            const n = PALM_RING.length;
-            palmGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array((n + 1) * 3), 3));
-            const idx = [];
-            for (let i = 0; i < n; i++) idx.push(0, 1 + i, 1 + ((i + 1) % n));
-            palmGeo.setIndex(idx);
-            const palm = makePair(palmGeo, grp);
-            sceneEl.object3D.add(grp);
-            this.fallbackHands[handedness] = { grp, joints, bones, palm, palmGeo };
-          });
-          this.upVec = new THREE.Vector3(0, 1, 0);
-          this.boneDir = new THREE.Vector3();
-          this.boneMid = new THREE.Vector3();
+          // Real smooth-skin GLB hand bone driver (ZERO skeleton spheres/sticks!):
+          // Keeps BOTH left & right real .glb SkinnedMesh human hands visible & semi-transparent
+          // even when Quest 3S occludes a finger and A-Frame's fillPoses() returns false.
+          this.glbModelTriggered = { left: false, right: false };
 
           renderer.xr.addEventListener("sessionstart", () => {
             this.ensureSessionBound(renderer.xr.getSession());
@@ -1305,9 +1222,6 @@
             hitDot.visible = false;
             tipDot.visible = false;
           });
-          if (this.fallbackHands) {
-            Object.values(this.fallbackHands).forEach((fh) => { fh.grp.visible = false; });
-          }
           return;
         }
 
@@ -1321,100 +1235,64 @@
 
         const activeSources = Array.from(session.inputSources || []);
 
-        // Always update bulletproof WebXR-native fallback 3D hands (BOTH left & right!)
-        // Shows seamlessly ONLY if A-Frame's GLB hand mesh isn't currently visible for that hand!
-        if (this.fallbackHands && typeof frame.getJointPose === "function") {
-          const seenHandedness = new Set();
+        // Keep BOTH left & right real smooth-skin .glb human hands visible & semi-transparent!
+        // If Quest 3S occludes a finger so A-Frame's fillPoses() returns false, drive the .glb
+        // SkinnedMesh bones directly via frame.getJointPose() — ZERO skeleton ever!
+        if (typeof frame.getJointPose === "function") {
           for (const src of activeSources) {
             if (!src.hand) continue;
             const side = src.handedness === "left" ? "left" : (src.handedness === "right" ? "right" : null);
-            if (!side || !this.fallbackHands[side]) continue;
-            seenHandedness.add(side);
+            if (!side) continue;
 
-            // Always hide A-Frame's own hand model so ONLY the clean translucent ghost hand shows
             const aframeId = side === "left" ? "handMeshLeft" : "handMeshRight";
             const aframeEl = document.getElementById(aframeId);
             const aframeComp = aframeEl && aframeEl.components && aframeEl.components["hand-tracking-controls"];
-            if (aframeComp && aframeComp.skinnedMesh && aframeComp.skinnedMesh.material) {
-              aframeComp.skinnedMesh.material.visible = false;
-            }
-            if (aframeEl && aframeEl.object3D) {
-              aframeEl.object3D.traverse((o) => {
-                if (o.isMesh && o.material && o.material.visible !== false) o.material.visible = false;
-              });
+            if (!aframeEl || !aframeComp) continue;
+
+            // Ensure the real local .glb hand model is loaded as soon as Quest detects this hand
+            if (!aframeComp.mesh && this.glbModelTriggered && !this.glbModelTriggered[side]) {
+              this.glbModelTriggered[side] = true;
+              const glbUrl = side === "left" ? "assets/hands/left.glb" : "assets/hands/right.glb";
+              if (!aframeEl.getAttribute("gltf-model")) {
+                aframeEl.setAttribute("gltf-model", glbUrl);
+              }
+              aframeEl.object3D.visible = true;
             }
 
-            const fh = this.fallbackHands[side];
-            let anyJoint = false;
-            const posMap = {};
-            const radMap = {};
-            for (const jn of this.HAND_JOINTS) {
-              const j = src.hand.get(jn);
-              const jp = j ? frame.getJointPose(j, refSpace) : null;
-              const [jd, jc] = fh.joints[jn];
-              if (jp) {
-                anyJoint = true;
+            // Ensure the real smooth-skin SkinnedMesh has clean semi-transparent skin material
+            if (aframeComp.skinnedMesh && aframeComp.skinnedMesh.material) {
+              const mat = aframeComp.skinnedMesh.material;
+              if (!mat.visible) mat.visible = true;
+              if (!mat.transparent || Math.abs(mat.opacity - 0.52) > 0.01) {
+                mat.transparent = true;
+                mat.opacity = 0.52;
+                mat.depthWrite = true;
+                mat.needsUpdate = true;
+              }
+            }
+
+            // If A-Frame's fillPoses() returned false (e.g. one occluded finger), drive the real .glb bones directly!
+            if (aframeComp.mesh && aframeComp.bones && !aframeComp.hasPoses) {
+              let updatedAny = false;
+              aframeEl.object3D.visible = true;
+              aframeEl.object3D.position.set(0, 0, 0);
+              aframeEl.object3D.rotation.set(0, 0, 0);
+              for (const bone of aframeComp.bones) {
+                const joint = src.hand.get(bone.name);
+                if (!joint) continue;
+                const jp = frame.getJointPose(joint, refSpace);
+                if (!jp) continue;
                 const p = jp.transform.position;
-                const rad = Math.max(0.0065, Math.min(0.02, (jp.radius || 0.009) * 1.05));
-                jd.position.set(p.x, p.y, p.z);
-                jd.scale.set(rad, rad, rad);
-                jc.position.copy(jd.position);
-                jc.scale.copy(jd.scale);
-                jd.visible = jc.visible = true;
-                posMap[jn] = jd.position;
-                radMap[jn] = rad;
-              } else {
-                jd.visible = jc.visible = false;
+                const q = jp.transform.orientation;
+                bone.position.set(p.x, p.y, p.z);
+                bone.quaternion.set(q.x, q.y, q.z, q.w);
+                updatedAny = true;
+              }
+              if (updatedAny) {
+                aframeComp.mesh.visible = true;
               }
             }
-            for (const b of fh.bones) {
-              const [bd, bc] = b.pair;
-              const pa = posMap[b.a];
-              const pb = posMap[b.b];
-              if (pa && pb) {
-                this.boneDir.subVectors(pb, pa);
-                const len = this.boneDir.length();
-                if (len > 0.002) {
-                  const r = (radMap[b.a] + radMap[b.b]) * 0.5;
-                  this.boneMid.addVectors(pa, pb).multiplyScalar(0.5);
-                  bd.position.copy(this.boneMid);
-                  bd.scale.set(r, len, r);
-                  bd.quaternion.setFromUnitVectors(this.upVec, this.boneDir.normalize());
-                  bc.position.copy(bd.position);
-                  bc.scale.copy(bd.scale);
-                  bc.quaternion.copy(bd.quaternion);
-                  bd.visible = bc.visible = true;
-                } else {
-                  bd.visible = bc.visible = false;
-                }
-              } else {
-                bd.visible = bc.visible = false;
-              }
-            }
-            // Palm fan
-            const [pd, pc] = fh.palm;
-            const ring = this.PALM_RING.map((jn) => posMap[jn]);
-            if (ring.every(Boolean)) {
-              const arr = fh.palmGeo.attributes.position.array;
-              let cx = 0, cy = 0, cz = 0;
-              ring.forEach((p, i) => {
-                arr[(i + 1) * 3] = p.x; arr[(i + 1) * 3 + 1] = p.y; arr[(i + 1) * 3 + 2] = p.z;
-                cx += p.x; cy += p.y; cz += p.z;
-              });
-              arr[0] = cx / ring.length; arr[1] = cy / ring.length; arr[2] = cz / ring.length;
-              fh.palmGeo.attributes.position.needsUpdate = true;
-              fh.palmGeo.computeBoundingSphere();
-              pd.visible = pc.visible = true;
-            } else {
-              pd.visible = pc.visible = false;
-            }
-            fh.grp.visible = anyJoint;
           }
-          ["left", "right"].forEach((side) => {
-            if (!seenHandedness.has(side) && this.fallbackHands[side]) {
-              this.fallbackHands[side].grp.visible = false;
-            }
-          });
         }
 
         const isChoiceVisible = this.isChoiceInteractive();
