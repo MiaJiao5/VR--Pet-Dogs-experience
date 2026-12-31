@@ -236,12 +236,13 @@
   <div id="adminOverlay" aria-hidden="true">
     <div class="admin-wrap">
       <div class="admin-head">
-        <h1>📊 VR 实验数据后台 · Study Data (?admin=1)</h1>
+        <h1 id="adminTitle">📊 VR 实验数据后台 (?admin=1)</h1>
         <div class="admin-actions">
           <button id="adminDownloadBtn" class="admin-btn primary" type="button">⬇ 下载 CSV 表格</button>
           <button id="adminCopyBtn" class="admin-btn" type="button">📋 一键复制表格</button>
           <button id="adminRefreshBtn" class="admin-btn" type="button">🔄 刷新</button>
           <button id="adminNextBtn" class="admin-btn danger" type="button">🧹 清空并开始下一位</button>
+          <button id="adminLangBtn" class="admin-btn" type="button">🌐 English</button>
         </div>
       </div>
       <div id="adminSummaryGrid" class="admin-grid"></div>
@@ -252,7 +253,7 @@
           <tbody id="adminTableBody"></tbody>
         </table>
       </div>
-      <div class="admin-note">提示：点击「下载 CSV 表格」后，Quest 3S 浏览器会将文件保存到头显本地 Download 文件夹；电脑端也可直接用 Excel 打开。</div>
+      <div id="adminNote" class="admin-note"></div>
     </div>
   </div>
   <button id="enterVrBtn" type="button" aria-label="进入 VR 模式 Enter VR">
@@ -1893,7 +1894,82 @@
         overlay.classList.add("visible");
         overlay.setAttribute("aria-hidden", "false");
 
+        const LANG_KEY = "vr_dog_admin_lang_v1";
+        let lang = "zh";
+        try {
+          const saved = localStorage.getItem(LANG_KEY);
+          if (saved === "en" || saved === "zh") lang = saved;
+        } catch (_) {}
+
+        const I18N = {
+          zh: {
+            title: "📊 VR 实验数据后台 (?admin=1)",
+            btnDownload: "⬇ 下载 CSV 表格",
+            btnCopy: "📋 一键复制表格",
+            btnRefresh: "🔄 刷新",
+            btnNext: "🧹 清空并开始下一位",
+            btnLang: "🌐 English",
+            none: "暂无",
+            cards: [
+              "受试者编号", "体验模式", "总碰触次数 (count)", "摸头 / 摸爪 (count)",
+              "首次碰触", "累计观看时长 (s)", "平均犹豫时长 (s)", "本次总停留时长 (s)"
+            ],
+            seqLabel: "完整碰触顺序 (Sequence)：",
+            seqEmpty: "（暂无记录，请先在普通链接下完成一次测试）",
+            cols: {
+              participantId: "受试者编号", mode: "模式", trial: "次序", choice: "碰触位置",
+              inputMethod: "交互方式", handUsed: "使用手", hoverDuration_s: "悬停时长(s)",
+              hesitationTime_s: "犹豫时长(s)", watchDuration_s: "观看时长(s)", completedVideo: "完整看完",
+              sequenceSoFar: "碰触顺序(Sequence)", headYaw_deg: "水平转角(deg)", headPitch_deg: "俯仰角(deg)",
+              sessionElapsed_s: "累计停留(s)", localTime: "本地时间"
+            },
+            emptyRow: "暂无实验记录。请先用普通链接测试一位受试者，测完再打开 ?admin=1 查看和下载。",
+            note: "提示：点击「下载 CSV 表格」后，Quest 3S 浏览器会将文件保存到头显本地 Download 文件夹；电脑端也可直接用 Excel 打开。",
+            alertNoDownload: "当前还没有可下载的记录。",
+            alertNoCopy: "当前还没有可复制的记录。",
+            alertCopied: (n) => `已复制 ${n} 条记录，可直接粘贴到 Excel / 微信 / 飞书！`,
+            confirmNext: "确认清空当前这位受试者的数据，并跳转到干净页面开始测试下一位吗？（请先确认已下载 CSV）"
+          },
+          en: {
+            title: "📊 VR Study Data Dashboard (?admin=1)",
+            btnDownload: "⬇ Download CSV",
+            btnCopy: "📋 Copy Table",
+            btnRefresh: "🔄 Refresh",
+            btnNext: "🧹 Reset & Next",
+            btnLang: "🌐 中文",
+            none: "N/A",
+            cards: [
+              "Participant ID", "Mode", "Total Touches (count)", "Head / Paw (count)",
+              "First Choice", "Total Watch Time (s)", "Avg Hesitation (s)", "Total Session Time (s)"
+            ],
+            seqLabel: "Touch Sequence:",
+            seqEmpty: "(No records yet — complete a trial on the normal test URL first)",
+            cols: {
+              participantId: "participantId", mode: "mode", trial: "trial", choice: "choice",
+              inputMethod: "inputMethod", handUsed: "handUsed", hoverDuration_s: "hoverDuration_s",
+              hesitationTime_s: "hesitationTime_s", watchDuration_s: "watchDuration_s", completedVideo: "completedVideo",
+              sequenceSoFar: "sequenceSoFar", headYaw_deg: "headYaw_deg", headPitch_deg: "headPitch_deg",
+              sessionElapsed_s: "sessionElapsed_s", localTime: "localTime"
+            },
+            emptyRow: "No study records yet. Run a participant on the normal URL, then open ?admin=1 to inspect & export.",
+            note: "Tip: Clicking \"Download CSV\" saves the file to your Quest 3S Download folder (or PC Downloads) for Excel / SPSS / R.",
+            alertNoDownload: "No records available to download yet.",
+            alertNoCopy: "No records available to copy yet.",
+            alertCopied: (n) => `Copied ${n} row(s) to clipboard — paste directly into Excel or Sheets!`,
+            confirmNext: "Clear current participant data and open a clean page for the next participant? (Make sure you downloaded the CSV first.)"
+          }
+        };
+
         const render = () => {
+          const t = I18N[lang];
+          document.getElementById("adminTitle").textContent = t.title;
+          document.getElementById("adminDownloadBtn").textContent = t.btnDownload;
+          document.getElementById("adminCopyBtn").textContent = t.btnCopy;
+          document.getElementById("adminRefreshBtn").textContent = t.btnRefresh;
+          document.getElementById("adminNextBtn").textContent = t.btnNext;
+          document.getElementById("adminLangBtn").textContent = t.btnLang;
+          document.getElementById("adminNote").textContent = t.note;
+
           const data = this.loadStoredSession();
           const rows = (data && Array.isArray(data.logs)) ? data.logs : [];
           const grid = document.getElementById("adminSummaryGrid");
@@ -1907,22 +1983,22 @@
           const avgHes = rows.length ? rows.reduce((s, r) => s + (Number(r.hesitationTime_s) || 0), 0) / rows.length : 0;
           const seq = rows.map((r) => r.choice).join(" > ");
 
-          const cards = [
-            ["受试者编号 (participantId)", (data && data.participantId) || "暂无"],
-            ["体验模式 (mode)", (data && data.mode) || "—"],
-            ["总碰触次数 (count)", rows.length],
-            ["摸头 / 摸爪 (count)", `${headCount} / ${pawCount}`],
-            ["首次选择 (firstChoice)", rows[0] ? rows[0].choice : "—"],
-            ["累计观看时长 (s)", `${totalWatch.toFixed(2)} s`],
-            ["平均犹豫时长 (s)", `${avgHes.toFixed(2)} s`],
-            ["本次总停留时长 (s)", data ? `${Number(data.totalSessionTime_s || 0).toFixed(2)} s` : "0.00 s"]
+          const vals = [
+            (data && data.participantId) || t.none,
+            (data && data.mode) || "—",
+            rows.length,
+            `${headCount} / ${pawCount}`,
+            rows[0] ? rows[0].choice : "—",
+            `${totalWatch.toFixed(2)} s`,
+            `${avgHes.toFixed(2)} s`,
+            data ? `${Number(data.totalSessionTime_s || 0).toFixed(2)} s` : "0.00 s"
           ];
-          grid.innerHTML = cards.map(([k, v]) => `<div class="admin-card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
-          seqBox.innerHTML = `<strong>完整碰触顺序 (touchSequence)：</strong> ${seq || "（暂无记录，请先在普通链接下完成一次测试）"}`;
+          grid.innerHTML = t.cards.map((k, i) => `<div class="admin-card"><div class="k">${k}</div><div class="v">${vals[i]}</div></div>`).join("");
+          seqBox.innerHTML = `<strong>${t.seqLabel}</strong> ${seq || t.seqEmpty}`;
 
-          thead.innerHTML = `<tr>${this.CSV_HEADERS.map((h) => `<th>${h}</th>`).join("")}</tr>`;
+          thead.innerHTML = `<tr>${this.CSV_HEADERS.map((h) => `<th>${t.cols[h] || h}</th>`).join("")}</tr>`;
           if (!rows.length) {
-            tbody.innerHTML = `<tr><td colspan="${this.CSV_HEADERS.length}" class="admin-empty">暂无实验记录。请先用普通链接测试一位受试者，测完再打开 ?admin=1 查看和下载。</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="${this.CSV_HEADERS.length}" class="admin-empty">${t.emptyRow}</td></tr>`;
           } else {
             tbody.innerHTML = rows.map((r) =>
               `<tr>${this.CSV_HEADERS.map((h) => `<td>${r[h] ?? ""}</td>`).join("")}</tr>`
@@ -1932,21 +2008,27 @@
 
         render();
 
+        document.getElementById("adminLangBtn").onclick = () => {
+          lang = lang === "zh" ? "en" : "zh";
+          try { localStorage.setItem(LANG_KEY, lang); } catch (_) {}
+          render();
+        };
+
         document.getElementById("adminDownloadBtn").onclick = () => {
           const data = this.loadStoredSession();
           const rows = (data && data.logs) || [];
-          if (!rows.length) { alert("当前还没有可下载的记录。"); return; }
+          if (!rows.length) { alert(I18N[lang].alertNoDownload); return; }
           this.downloadLogsCsv(rows, data.participantId);
         };
 
         document.getElementById("adminCopyBtn").onclick = async () => {
           const data = this.loadStoredSession();
           const rows = (data && data.logs) || [];
-          if (!rows.length) { alert("当前还没有可复制的记录。"); return; }
+          if (!rows.length) { alert(I18N[lang].alertNoCopy); return; }
           const tsv = this.buildCsvContent(rows, "\t");
           try {
             await navigator.clipboard.writeText(tsv);
-            alert(`已复制 ${rows.length} 条记录，可直接粘贴到 Excel / 微信 / 飞书！`);
+            alert(I18N[lang].alertCopied(rows.length));
           } catch (_) {
             const ta = document.createElement("textarea");
             ta.value = tsv;
@@ -1954,14 +2036,14 @@
             ta.select();
             document.execCommand("copy");
             ta.remove();
-            alert(`已复制 ${rows.length} 条记录！`);
+            alert(I18N[lang].alertCopied(rows.length));
           }
         };
 
         document.getElementById("adminRefreshBtn").onclick = render;
 
         document.getElementById("adminNextBtn").onclick = () => {
-          if (!confirm("确认清空当前这位受试者的数据，并跳转到干净页面开始测试下一位吗？（请先确认已下载 CSV）")) return;
+          if (!confirm(I18N[lang].confirmNext)) return;
           let nextN = 1;
           try {
             nextN = (parseInt(localStorage.getItem(this.PID_KEY) || "1", 10) || 1) + 1;
