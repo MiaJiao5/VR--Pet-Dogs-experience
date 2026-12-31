@@ -171,9 +171,90 @@
       opacity: 0;
       pointer-events: none;
     }
+
+    /* Hidden ?admin=1 behavioral study dashboard (Quest 3S & Desktop friendly) */
+    #adminOverlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(14, 12, 10, 0.96);
+      color: #f8f4ee;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      overflow-y: auto;
+      padding: 24px;
+      box-sizing: border-box;
+    }
+    #adminOverlay.visible { display: block; }
+    .admin-wrap { max-width: 1220px; margin: 0 auto; }
+    .admin-head {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; margin-bottom: 18px; border-bottom: 1px solid rgba(255,235,205,0.18); padding-bottom: 14px;
+    }
+    .admin-head h1 { margin: 0; font-size: 22px; color: #ffdfb0; }
+    .admin-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .admin-btn {
+      padding: 11px 18px; border-radius: 10px; border: 1px solid rgba(255,220,168,0.35);
+      background: rgba(255,220,168,0.12); color: #fff6e8; font-size: 15px; font-weight: 600;
+      cursor: pointer; transition: background 0.15s;
+    }
+    .admin-btn:hover { background: rgba(255,220,168,0.24); }
+    .admin-btn.primary { background: #d97706; border-color: #f59e0b; color: #fff; }
+    .admin-btn.primary:hover { background: #b45309; }
+    .admin-btn.danger { background: rgba(220,38,38,0.22); border-color: rgba(248,113,113,0.55); color: #fecaca; }
+    .admin-btn.danger:hover { background: rgba(220,38,38,0.38); }
+    .admin-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px; margin-bottom: 18px;
+    }
+    .admin-card {
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,235,205,0.14);
+      border-radius: 12px; padding: 12px 14px;
+    }
+    .admin-card .k { font-size: 12px; color: #cbbba6; margin-bottom: 5px; }
+    .admin-card .v { font-size: 20px; font-weight: 700; color: #fffaf2; word-break: break-word; }
+    .admin-seq {
+      background: rgba(245,158,11,0.14); border: 1px solid rgba(245,158,11,0.45);
+      border-radius: 12px; padding: 12px 16px; margin-bottom: 18px; font-size: 15px;
+    }
+    .admin-seq strong { color: #fcd34d; }
+    .admin-table-wrap {
+      overflow-x: auto; border: 1px solid rgba(255,235,205,0.18); border-radius: 12px;
+      background: rgba(255,255,255,0.03);
+    }
+    .admin-table { width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+    .admin-table th, .admin-table td {
+      padding: 10px 12px; text-align: left; border-bottom: 1px solid rgba(255,235,205,0.1);
+    }
+    .admin-table th { background: rgba(255,220,168,0.1); color: #ffdfb0; font-weight: 600; }
+    .admin-table tr:hover td { background: rgba(255,255,255,0.04); }
+    .admin-empty { padding: 36px; text-align: center; color: #b7a690; font-size: 15px; }
+    .admin-note { margin-top: 12px; font-size: 12px; color: #a89884; }
   </style>
 </head>
 <body>
+  <div id="adminOverlay" aria-hidden="true">
+    <div class="admin-wrap">
+      <div class="admin-head">
+        <h1>📊 VR 实验数据后台 · Study Data (?admin=1)</h1>
+        <div class="admin-actions">
+          <button id="adminDownloadBtn" class="admin-btn primary" type="button">⬇ 下载 CSV 表格</button>
+          <button id="adminCopyBtn" class="admin-btn" type="button">📋 一键复制表格</button>
+          <button id="adminRefreshBtn" class="admin-btn" type="button">🔄 刷新</button>
+          <button id="adminNextBtn" class="admin-btn danger" type="button">🧹 清空并开始下一位</button>
+        </div>
+      </div>
+      <div id="adminSummaryGrid" class="admin-grid"></div>
+      <div id="adminSequenceBox" class="admin-seq"></div>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead id="adminTableHead"></thead>
+          <tbody id="adminTableBody"></tbody>
+        </table>
+      </div>
+      <div class="admin-note">提示：点击「下载 CSV 表格」后，Quest 3S 浏览器会将文件保存到头显本地 Download 文件夹；电脑端也可直接用 Excel 打开。</div>
+    </div>
+  </div>
   <button id="enterVrBtn" type="button" aria-label="进入 VR 模式 Enter VR">
     进入 VR 模式 · Enter VR
   </button>
@@ -969,13 +1050,16 @@
         hoverTex.anisotropy = 4;
 
         this.isHovered = false;
+        this.hoverStartedAt = 0;
         this.setHoverState = (hovered) => {
           if (this.isHovered === hovered) return;
           this.isHovered = hovered;
           if (hovered) {
+            this.hoverStartedAt = performance.now();
             document.body.classList.add("hovering-btn");
             el.setAttribute("scale", "1.09 1.09 1.09");
           } else {
+            this.hoverStartedAt = 0;
             document.body.classList.remove("hovering-btn");
             el.setAttribute("scale", "1 1 1");
           }
@@ -1016,7 +1100,10 @@
         plane.addEventListener("mouseleave", () => this.setHoverState(false));
         plane.addEventListener("click", () => {
           if (!isBtnInteractive()) return;
-          window.dispatchEvent(new CustomEvent("dog-choice", { detail: { choice } }));
+          const hoverSec = this.hoverStartedAt ? Number(((performance.now() - this.hoverStartedAt) / 1000).toFixed(2)) : 0;
+          window.dispatchEvent(new CustomEvent("dog-choice", {
+            detail: { choice, inputMethod: "mouse", handUsed: "none", hoverDurationSec: hoverSec }
+          }));
         });
 
         el.appendChild(plane);
@@ -1102,16 +1189,29 @@
         };
         this.isChoiceInteractive = isChoiceInteractive;
 
-        const triggerChoiceSafe = (choice) => {
+        const triggerChoiceSafe = (choice, meta = {}) => {
           if (!isChoiceInteractive()) return;
           const now = performance.now();
           if (!choice || now < this.actionCooldownUntil) return;
           this.actionCooldownUntil = now + 1100;
+          const btnId = choice === "head" ? "btnHead" : "btnPaw";
+          const bEl = document.getElementById(btnId);
+          const bComp = bEl && bEl.components && bEl.components["vr-choice-button"];
+          const hoverDurationSec = (bComp && bComp.hoverStartedAt)
+            ? Number(((now - bComp.hoverStartedAt) / 1000).toFixed(2))
+            : 0;
           this.hoveredBySource.clear();
           this.lastHoveredBySource.clear();
           this.lastGlobalHovered = null;
           playSoftClickChime();
-          window.dispatchEvent(new CustomEvent("dog-choice", { detail: { choice } }));
+          window.dispatchEvent(new CustomEvent("dog-choice", {
+            detail: {
+              choice,
+              inputMethod: meta.inputMethod || "pinch",
+              handUsed: meta.handUsed || "none",
+              hoverDurationSec
+            }
+          }));
         };
         this.triggerChoiceSafe = triggerChoiceSafe;
 
@@ -1121,9 +1221,15 @@
 
           const onXrSelect = (evt) => {
             if (!isChoiceInteractive()) return;
-            const btnEl = this.resolveHoveredButton(evt.inputSource);
+            const src = evt.inputSource;
+            const btnEl = this.resolveHoveredButton(src);
             if (btnEl) {
-              triggerChoiceSafe(btnEl.components["vr-choice-button"]?.data?.choice);
+              const isHand = !!(src && src.hand);
+              const handUsed = (src && (src.handedness === "left" || src.handedness === "right")) ? src.handedness : "none";
+              triggerChoiceSafe(btnEl.components["vr-choice-button"]?.data?.choice, {
+                inputMethod: isHand ? "pinch" : "controller",
+                handUsed
+              });
             }
           };
           session.addEventListener("selectstart", onXrSelect);
@@ -1134,11 +1240,12 @@
         ["handMeshLeft", "handMeshRight"].forEach((id) => {
           const handEl = document.getElementById(id);
           if (!handEl) return;
+          const handUsed = id === "handMeshLeft" ? "left" : "right";
           handEl.addEventListener("pinchstarted", (evt) => {
             if (!isChoiceInteractive()) return;
             const btnEl = this.resolveHoveredButton(null);
             if (btnEl) {
-              triggerChoiceSafe(btnEl.components["vr-choice-button"]?.data?.choice);
+              triggerChoiceSafe(btnEl.components["vr-choice-button"]?.data?.choice, { inputMethod: "pinch", handUsed });
               return;
             }
             const pinchPos = evt.detail && evt.detail.position;
@@ -1150,7 +1257,7 @@
               for (const bEl of buttonEls) {
                 bEl.object3D.getWorldPosition(this.btnCenter);
                 if (this.btnCenter.distanceTo(pinchPos) < 0.34) {
-                  triggerChoiceSafe(bEl.components["vr-choice-button"]?.data?.choice);
+                  triggerChoiceSafe(bEl.components["vr-choice-button"]?.data?.choice, { inputMethod: "pinch", handUsed });
                   break;
                 }
               }
@@ -1397,7 +1504,8 @@
             if (isDown && !wasDown) {
               const targetBtn = this.resolveHoveredButton(inputSource);
               if (targetBtn) {
-                this.triggerChoiceSafe(targetBtn.components["vr-choice-button"]?.data?.choice);
+                const handUsed = (inputSource.handedness === "left" || inputSource.handedness === "right") ? inputSource.handedness : "none";
+                this.triggerChoiceSafe(targetBtn.components["vr-choice-button"]?.data?.choice, { inputMethod: "controller", handUsed });
               }
             }
           }
@@ -1443,7 +1551,8 @@
                 if (inPokeBox) {
                   pokedNow.add(bEl);
                   if (!this.wasPokingBtn.has(bEl)) {
-                    this.triggerChoiceSafe(bEl.components["vr-choice-button"]?.data?.choice);
+                    const handUsed = (inputSource.handedness === "left" || inputSource.handedness === "right") ? inputSource.handedness : "none";
+                    this.triggerChoiceSafe(bEl.components["vr-choice-button"]?.data?.choice, { inputMethod: "poke", handUsed });
                   }
                   break;
                 }
@@ -1468,7 +1577,8 @@
               if (isPinchingNow && !wasPinchingBefore) {
                 const targetBtn = this.resolveHoveredButton(inputSource);
                 if (targetBtn) {
-                  this.triggerChoiceSafe(targetBtn.components["vr-choice-button"]?.data?.choice);
+                  const handUsed = (inputSource.handedness === "left" || inputSource.handedness === "right") ? inputSource.handedness : "none";
+                  this.triggerChoiceSafe(targetBtn.components["vr-choice-button"]?.data?.choice, { inputMethod: "pinch", handUsed });
                 }
               }
             }
@@ -1499,7 +1609,21 @@
         this.mode = params.get("mode") || "phase2";
         this.gazeEnabled = params.get("gaze") === "1";
         this.forceVrPreview = params.get("preview") === "vr";
-        this.participantId = params.get("pid") || ("P_" + Math.random().toString(36).slice(2, 6).toUpperCase());
+        this.isAdminMode = params.get("admin") === "1";
+        this.STORAGE_KEY = "vr_dog_current_session_v1";
+        this.PID_KEY = "vr_dog_pid_counter_v1";
+        const explicitPid = params.get("pid");
+        if (explicitPid) {
+          this.participantId = explicitPid;
+        } else {
+          let n = 1;
+          try { n = Math.max(1, parseInt(localStorage.getItem(this.PID_KEY) || "1", 10) || 1); } catch (_) {}
+          this.participantId = "P" + String(n).padStart(2, "0");
+        }
+        this.sessionStartAt = performance.now();
+        this.sessionStartLocal = this.formatLocalTime(new Date());
+        this.activeLogEntry = null;
+        this.activeWatchStartedAt = 0;
 
         this.sceneEl = this.el;
         this.enterVrBtn = document.getElementById("enterVrBtn");
@@ -1643,31 +1767,211 @@
         }
 
         window.addEventListener("dog-choice", (e) => {
-          this.playChoice(e.detail.choice);
+          this.playChoice(e.detail.choice, e.detail || {});
         });
+
+        // Finalize watch duration if user exits VR or leaves page mid-video
+        const flushSessionOnExit = () => {
+          if (this.activeLogEntry) {
+            const v = this.activeChoice ? this.videos[this.activeChoice] : null;
+            this.finalizeActiveLog(v, false);
+          } else if (this.logs.length) {
+            this.saveSessionToStorage();
+          }
+        };
+        window.addEventListener("pagehide", flushSessionOnExit);
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "hidden") flushSessionOnExit();
+        });
+        this.sceneEl.addEventListener("exit-vr", flushSessionOnExit);
 
         window.addEventListener("keydown", (e) => {
           if (e.key.toLowerCase() !== "e") return;
-          if (!this.logs.length) {
+          const stored = this.loadStoredSession();
+          const rows = this.logs.length ? this.logs : (stored && stored.logs ? stored.logs : []);
+          const pid = this.logs.length ? this.participantId : ((stored && stored.participantId) || this.participantId);
+          if (!rows.length) {
             this.showToast("目前还没有记录到点击数据");
             return;
           }
-          const headers = ["trial", "participantId", "choice", "hesitationSec", "headYawDeg", "headPitchDeg", "timestampISO"];
-          const rows = [
-            headers.join(","),
-            ...this.logs.map((r) => headers.map((h) => JSON.stringify(r[h] ?? "")).join(","))
-          ];
-          const blob = new Blob(["\uFEFF" + rows.join("\n")], { type: "text/csv;charset=utf-8;" });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = `vr_dog_study_${this.participantId}.csv`;
-          a.click();
-          URL.revokeObjectURL(url);
-          this.showToast(`已导出 ${this.logs.length} 条观众交互记录 CSV`);
+          this.downloadLogsCsv(rows, pid);
+          this.showToast(`已导出 ${rows.length} 条观众交互记录 CSV`);
         });
 
         window.getDogStudyLogs = () => this.logs;
+
+        if (this.isAdminMode) {
+          this.initAdminDashboard();
+        }
+      },
+
+      CSV_HEADERS: [
+        "participantId", "mode", "trial", "choice", "inputMethod", "handUsed",
+        "hoverDuration_s", "hesitationTime_s", "watchDuration_s", "completedVideo",
+        "sequenceSoFar", "headYaw_deg", "headPitch_deg", "sessionElapsed_s", "localTime"
+      ],
+
+      formatLocalTime: function (d) {
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      },
+
+      saveSessionToStorage: function () {
+        if (!this.logs.length) return;
+        const totalSessionTime_s = Number(((performance.now() - this.sessionStartAt) / 1000).toFixed(2));
+        const hasVr = this.logs.some((r) => r.mode === "VR");
+        const payload = {
+          participantId: this.participantId,
+          mode: hasVr ? "VR" : "2D",
+          startTime: this.sessionStartLocal,
+          totalSessionTime_s,
+          updatedAt: this.formatLocalTime(new Date()),
+          logs: this.logs
+        };
+        try {
+          localStorage.setItem(this.STORAGE_KEY, JSON.stringify(payload));
+        } catch (_) {}
+      },
+
+      loadStoredSession: function () {
+        try {
+          const raw = localStorage.getItem(this.STORAGE_KEY);
+          return raw ? JSON.parse(raw) : null;
+        } catch (_) {
+          return null;
+        }
+      },
+
+      finalizeActiveLog: function (videoEl, completed) {
+        if (!this.activeLogEntry) return;
+        const now = performance.now();
+        let watchSec = 0;
+        if (videoEl && Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0) {
+          watchSec = completed && Number.isFinite(videoEl.duration) && videoEl.duration > 0
+            ? videoEl.duration
+            : videoEl.currentTime;
+        } else if (this.activeWatchStartedAt > 0) {
+          watchSec = Math.max(0, (now - this.activeWatchStartedAt) / 1000);
+        }
+        this.activeLogEntry.watchDuration_s = Number(watchSec.toFixed(2));
+        this.activeLogEntry.completedVideo = !!completed;
+        this.activeLogEntry.sessionElapsed_s = Number(((now - this.sessionStartAt) / 1000).toFixed(2));
+        this.activeLogEntry = null;
+        this.activeWatchStartedAt = 0;
+        this.saveSessionToStorage();
+      },
+
+      buildCsvContent: function (rows, sep = ",") {
+        const headers = this.CSV_HEADERS;
+        const esc = (v) => sep === "\t" ? String(v ?? "").replace(/\t|\r|\n/g, " ") : JSON.stringify(v ?? "");
+        const lines = [
+          headers.join(sep),
+          ...rows.map((r) => headers.map((h) => esc(r[h])).join(sep))
+        ];
+        return lines.join("\n");
+      },
+
+      downloadLogsCsv: function (rows, pid) {
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, "0");
+        const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+        const csv = "\uFEFF" + this.buildCsvContent(rows, ",");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `vr_dog_${pid || "study"}_${stamp}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      },
+
+      initAdminDashboard: function () {
+        const overlay = document.getElementById("adminOverlay");
+        if (!overlay) return;
+        overlay.classList.add("visible");
+        overlay.setAttribute("aria-hidden", "false");
+
+        const render = () => {
+          const data = this.loadStoredSession();
+          const rows = (data && Array.isArray(data.logs)) ? data.logs : [];
+          const grid = document.getElementById("adminSummaryGrid");
+          const seqBox = document.getElementById("adminSequenceBox");
+          const thead = document.getElementById("adminTableHead");
+          const tbody = document.getElementById("adminTableBody");
+
+          const headCount = rows.filter((r) => r.choice === "head").length;
+          const pawCount = rows.filter((r) => r.choice === "paw").length;
+          const totalWatch = rows.reduce((s, r) => s + (Number(r.watchDuration_s) || 0), 0);
+          const avgHes = rows.length ? rows.reduce((s, r) => s + (Number(r.hesitationTime_s) || 0), 0) / rows.length : 0;
+          const seq = rows.map((r) => r.choice).join(" > ");
+
+          const cards = [
+            ["受试者编号 (participantId)", (data && data.participantId) || "暂无"],
+            ["体验模式 (mode)", (data && data.mode) || "—"],
+            ["总碰触次数 (count)", rows.length],
+            ["摸头 / 摸爪 (count)", `${headCount} / ${pawCount}`],
+            ["首次选择 (firstChoice)", rows[0] ? rows[0].choice : "—"],
+            ["累计观看时长 (s)", `${totalWatch.toFixed(2)} s`],
+            ["平均犹豫时长 (s)", `${avgHes.toFixed(2)} s`],
+            ["本次总停留时长 (s)", data ? `${Number(data.totalSessionTime_s || 0).toFixed(2)} s` : "0.00 s"]
+          ];
+          grid.innerHTML = cards.map(([k, v]) => `<div class="admin-card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+          seqBox.innerHTML = `<strong>完整碰触顺序 (touchSequence)：</strong> ${seq || "（暂无记录，请先在普通链接下完成一次测试）"}`;
+
+          thead.innerHTML = `<tr>${this.CSV_HEADERS.map((h) => `<th>${h}</th>`).join("")}</tr>`;
+          if (!rows.length) {
+            tbody.innerHTML = `<tr><td colspan="${this.CSV_HEADERS.length}" class="admin-empty">暂无实验记录。请先用普通链接测试一位受试者，测完再打开 ?admin=1 查看和下载。</td></tr>`;
+          } else {
+            tbody.innerHTML = rows.map((r) =>
+              `<tr>${this.CSV_HEADERS.map((h) => `<td>${r[h] ?? ""}</td>`).join("")}</tr>`
+            ).join("");
+          }
+        };
+
+        render();
+
+        document.getElementById("adminDownloadBtn").onclick = () => {
+          const data = this.loadStoredSession();
+          const rows = (data && data.logs) || [];
+          if (!rows.length) { alert("当前还没有可下载的记录。"); return; }
+          this.downloadLogsCsv(rows, data.participantId);
+        };
+
+        document.getElementById("adminCopyBtn").onclick = async () => {
+          const data = this.loadStoredSession();
+          const rows = (data && data.logs) || [];
+          if (!rows.length) { alert("当前还没有可复制的记录。"); return; }
+          const tsv = this.buildCsvContent(rows, "\t");
+          try {
+            await navigator.clipboard.writeText(tsv);
+            alert(`已复制 ${rows.length} 条记录，可直接粘贴到 Excel / 微信 / 飞书！`);
+          } catch (_) {
+            const ta = document.createElement("textarea");
+            ta.value = tsv;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            ta.remove();
+            alert(`已复制 ${rows.length} 条记录！`);
+          }
+        };
+
+        document.getElementById("adminRefreshBtn").onclick = render;
+
+        document.getElementById("adminNextBtn").onclick = () => {
+          if (!confirm("确认清空当前这位受试者的数据，并跳转到干净页面开始测试下一位吗？（请先确认已下载 CSV）")) return;
+          let nextN = 1;
+          try {
+            nextN = (parseInt(localStorage.getItem(this.PID_KEY) || "1", 10) || 1) + 1;
+            localStorage.setItem(this.PID_KEY, String(nextN));
+            localStorage.removeItem(this.STORAGE_KEY);
+          } catch (_) {}
+          const nextPid = "P" + String(nextN).padStart(2, "0");
+          const base = window.location.origin + window.location.pathname;
+          window.location.href = `${base}?pid=${encodeURIComponent(nextPid)}`;
+        };
       },
 
       onRoomReady: function () {
@@ -2098,6 +2402,9 @@
 
         const prevMode = this.playingMode;
         const prevChoice = this.activeChoice;
+        const prevVid = prevChoice ? this.videos[prevChoice] : null;
+        const completed = !reasonMsg && !!(prevVid && (prevVid.ended || (prevVid.duration > 0 && prevVid.currentTime >= prevVid.duration - 0.35)));
+        this.finalizeActiveLog(prevVid, completed);
 
         if (prevMode === "pano360") {
           // True 360° single-sphere video: seamlessly dissolve back to 4K static room!
@@ -2170,7 +2477,7 @@
        * then the theater fades in IMMEDIATELY without waiting for play() to resolve.
        * Buffering / retries / failure are handled in tick() via monitorPlayback().
        */
-      playChoice: function (choice) {
+      playChoice: function (choice, meta = {}) {
         if (this.currentState !== "idle") {
           this.debugLog(`CHOICE ${choice} ignored (state=${this.currentState})`);
           return;
@@ -2185,20 +2492,30 @@
         document.body.classList.remove("hovering-btn");
 
         const now = performance.now();
-        const hesitationSec = Number(((now - this.idleEnteredAt) / 1000).toFixed(2));
+        const hesitationTime_s = Number(Math.max(0, (now - this.idleEnteredAt) / 1000).toFixed(2));
         const headRot = this.getHeadRotation();
-        this.logs.push({
-          trial: this.logs.length + 1,
+        const sequenceSoFar = [...this.logs.map((r) => r.choice), choice].join(" > ");
+        const entry = {
           participantId: this.participantId,
+          mode: this.isRealXr() ? "VR" : "2D",
+          trial: this.logs.length + 1,
           choice,
-          hesitationSec,
-          headYawDeg: headRot.yaw,
-          headPitchDeg: headRot.pitch,
-          timestampISO: new Date().toISOString()
-        });
-        try {
-          localStorage.setItem(`vr_dog_logs_${this.participantId}`, JSON.stringify(this.logs));
-        } catch (_) {}
+          inputMethod: meta.inputMethod || (this.isRealXr() ? "pinch" : "mouse"),
+          handUsed: meta.handUsed || "none",
+          hoverDuration_s: Number((meta.hoverDurationSec || 0).toFixed(2)),
+          hesitationTime_s,
+          watchDuration_s: 0,
+          completedVideo: false,
+          sequenceSoFar,
+          headYaw_deg: headRot.yaw,
+          headPitch_deg: headRot.pitch,
+          sessionElapsed_s: Number(((now - this.sessionStartAt) / 1000).toFixed(2)),
+          localTime: this.formatLocalTime(new Date())
+        };
+        this.logs.push(entry);
+        this.activeLogEntry = entry;
+        this.activeWatchStartedAt = now;
+        this.saveSessionToStorage();
 
         // Pause the other video in case it is still in its unlock play/pause cycle
         Object.entries(this.videos).forEach(([k, v]) => {
